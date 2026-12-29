@@ -1,4 +1,3 @@
-
 import Phaser from 'phaser';
 
 const QuestJournal = {
@@ -11,20 +10,20 @@ const QuestJournal = {
 
     this.panelElementy = [];
 
-    this.kameraPanelu = this.cameras.add(800, 0, 240, 600);
-    this.kameraPanelu.setScroll(800, 0);
+    this.kameraPanelu = this.cameras.add(1080, 0, 200, 600);
+    this.kameraPanelu.setScroll(1080, 0);
     this.kameraPanelu.ignore(this.children.list);
 
     const tlo = this.add.rectangle(
-      920, 300, 236, 596, 0x896745, 1
+      1180, 300, 196, 596, 0x765638, 1
     );
     tlo.setStrokeStyle(3, 0xc5a477);
     tlo.setDepth(11000);
     this.dodajElementPanelu(tlo);
 
-    const tytul = this.add.text(920, 32, 'ARDEA', {
+    const tytul = this.add.text(1180, 32, 'ARDEA', {
       fontFamily: 'Georgia, serif',
-      fontSize: '28px',
+      fontSize: '26px',
       color: '#fff0bd',
       fontStyle: 'bold'
     });
@@ -32,7 +31,7 @@ const QuestJournal = {
     tytul.setDepth(11002);
     this.dodajElementPanelu(tytul);
 
-    const podtytul = this.add.text(920, 62, 'PANEL GRACZA', {
+    const podtytul = this.add.text(1180, 62, 'PANEL GRACZA', {
       fontFamily: 'Georgia, serif',
       fontSize: '12px',
       color: '#e5cda9'
@@ -41,7 +40,7 @@ const QuestJournal = {
     podtytul.setDepth(11002);
     this.dodajElementPanelu(podtytul);
 
-    const linia = this.add.rectangle(920, 85, 205, 2, 0xc5a477);
+    const linia = this.add.rectangle(1180, 85, 170, 2, 0xc5a477);
     linia.setDepth(11002);
     this.dodajElementPanelu(linia);
 
@@ -52,7 +51,7 @@ const QuestJournal = {
     this.dodajKafelekPanelu('UMIEJĘTNOŚCI', 365, false);
     this.dodajKafelekPanelu('GILDIA', 425, false);
 
-    const stopka = this.add.text(920, 560, 'ŚWIAT ARDEI', {
+    const stopka = this.add.text(1180, 560, 'ŚWIAT ARDEI', {
       fontFamily: 'Georgia, serif',
       fontSize: '12px',
       color: '#e5cda9'
@@ -71,10 +70,10 @@ const QuestJournal = {
 
   dodajKafelekPanelu(nazwa, y, aktywny) {
 
-    const kolorTla = aktywny ? 0xa07a53 : 0x936f4c;
+    const kolorTla = aktywny ? 0x8c6948 : 0x806044;
 
     const kafelek = this.add.rectangle(
-      920, y, 190, 44, kolorTla, 1
+      1180, y, 164, 44, kolorTla, 1
     );
 
     kafelek.setStrokeStyle(
@@ -85,9 +84,9 @@ const QuestJournal = {
     kafelek.setDepth(11003);
     this.dodajElementPanelu(kafelek);
 
-    const napis = this.add.text(920, y, nazwa, {
+    const napis = this.add.text(1180, y, nazwa, {
       fontFamily: 'Georgia, serif',
-      fontSize: '16px',
+      fontSize: '15px',
       color: '#fff5d6',
       fontStyle: 'bold'
     });
@@ -100,11 +99,11 @@ const QuestJournal = {
       kafelek.setInteractive({ useHandCursor: true });
 
       kafelek.on('pointerover', () => {
-        kafelek.setFillStyle(0xb18a5d, 1);
+        kafelek.setFillStyle(0x9b7752, 1);
       });
 
       kafelek.on('pointerout', () => {
-        kafelek.setFillStyle(0xa07a53, 1);
+        kafelek.setFillStyle(0x8c6948, 1);
       });
 
       kafelek.on('pointerdown', () => {
@@ -128,17 +127,17 @@ const QuestJournal = {
     this.dziennikElementy = [];
 
     const przyciemnienie = this.add.rectangle(
-      400, 300, 790, 590, 0x000000, 0.72
+      640, 300, 870, 590, 0x000000, 0.72
     );
     this.dodajElementDziennika(przyciemnienie, 14000);
 
     const panel = this.add.rectangle(
-      400, 300, 560, 390, 0x79583c, 0.99
+      640, 300, 560, 390, 0x79583c, 0.99
     );
     panel.setStrokeStyle(3, 0xc5a477);
     this.dodajElementDziennika(panel, 14001);
 
-    const tytul = this.add.text(400, 112, 'DZIENNIK ZADAŃ', {
+    const tytul = this.add.text(640, 112, 'DZIENNIK ZADAŃ', {
       fontFamily: 'Georgia, serif',
       fontSize: '23px',
       color: '#fff0bd',
@@ -148,7 +147,7 @@ const QuestJournal = {
     this.dodajElementDziennika(tytul, 14002);
 
     const linia = this.add.rectangle(
-      400, 140, 500, 2, 0xc5a477
+      640, 140, 500, 2, 0xc5a477
     );
     this.dodajElementDziennika(linia, 14002);
 
@@ -164,9 +163,9 @@ const QuestJournal = {
     this.usunElementyZakladek();
 
     const zakladki = [
-      { id: 'wszystkie', nazwa: 'WSZYSTKIE', x: 220 },
-      { id: 'aktywne', nazwa: 'AKTYWNE', x: 400 },
-      { id: 'ukonczone', nazwa: 'UKOŃCZONE', x: 580 }
+      { id: 'wszystkie', nazwa: 'WSZYSTKIE', x: 460 },
+      { id: 'aktywne', nazwa: 'AKTYWNE', x: 640 },
+      { id: 'ukonczone', nazwa: 'UKOŃCZONE', x: 820 }
     ];
 
     zakladki.forEach(zakladka => {
@@ -216,7 +215,7 @@ const QuestJournal = {
     });
 
     const separator = this.add.rectangle(
-      400, 198, 500, 2, 0xc5a477
+      640, 198, 500, 2, 0xc5a477
     );
     this.dodajElementDziennika(separator, 14003);
 
@@ -250,7 +249,7 @@ const QuestJournal = {
 
     if (zadania.length === 0) {
       this.dodajTekstDziennika(
-        130, y, 'Nie odkryto jeszcze żadnych zadań.', '#fff0bd'
+        370, y, 'Nie odkryto jeszcze żadnych zadań.', '#fff0bd'
       );
       return;
     }
@@ -274,17 +273,17 @@ const QuestJournal = {
       }
 
       this.dodajTekstDziennika(
-        130, y, zadanie.nazwa, '#fff0bd', 17, 390
+        370, y, zadanie.nazwa, '#fff0bd', 17, 390
       );
 
       this.dodajTekstDziennika(
-        555, y + 2, status, kolor, 11, 100
+        795, y + 2, status, kolor, 11, 100
       );
 
       y += 27;
 
       this.dodajTekstDziennika(
-        130, y, zadanie.opis || '', '#fff5df', 13, 420
+        370, y, zadanie.opis || '', '#fff5df', 13, 420
       );
 
       y += 38;
@@ -296,7 +295,7 @@ const QuestJournal = {
           : ukonczone ? cel.wymagane : 0;
 
         this.dodajTekstDziennika(
-          150, y,
+          390, y,
           '• ' + cel.nazwa + ': ' + postep + '/' + cel.wymagane,
           aktywne ? '#b9edaa' : '#fff0d0',
           12,
@@ -321,7 +320,7 @@ const QuestJournal = {
 
     if (zadania.length === 0) {
       this.dodajTekstDziennika(
-        130, y, 'Nie masz obecnie żadnych aktywnych zadań.', '#fff0bd'
+        370, y, 'Nie masz obecnie żadnych aktywnych zadań.', '#fff0bd'
       );
       return;
     }
@@ -329,13 +328,13 @@ const QuestJournal = {
     zadania.forEach(zadanie => {
 
       this.dodajTekstDziennika(
-        130, y, '● ' + zadanie.nazwa, '#9bea91', 17
+        370, y, '● ' + zadanie.nazwa, '#9bea91', 17
       );
 
       y += 28;
 
       this.dodajTekstDziennika(
-        130, y, zadanie.opis, '#fff5df', 13
+        370, y, zadanie.opis, '#fff5df', 13
       );
 
       y += 38;
@@ -345,7 +344,7 @@ const QuestJournal = {
         const gotowy = cel.postep >= cel.wymagane;
 
         this.dodajTekstDziennika(
-          150, y,
+          390, y,
           (gotowy ? '✓ ' : '• ') +
             cel.nazwa + ': ' + cel.postep + '/' + cel.wymagane,
           gotowy ? '#9bea91' : '#fff5df',
@@ -357,7 +356,7 @@ const QuestJournal = {
 
       if (zadanie.status === 'gotowe') {
         this.dodajTekstDziennika(
-          150, y, 'Zadanie gotowe do oddania.', '#9bea91', 12
+          390, y, 'Zadanie gotowe do oddania.', '#9bea91', 12
         );
         y += 26;
       }
@@ -377,7 +376,7 @@ const QuestJournal = {
 
     if (zadania.length === 0) {
       this.dodajTekstDziennika(
-        130, y, 'Nie ukończono jeszcze żadnego zadania.', '#fff0bd'
+        370, y, 'Nie ukończono jeszcze żadnego zadania.', '#fff0bd'
       );
       return;
     }
@@ -388,14 +387,14 @@ const QuestJournal = {
       const nazwa = definicja ? definicja.nazwa : id;
 
       this.dodajTekstDziennika(
-        130, y, '✓ ' + nazwa, '#b9edaa', 16
+        370, y, '✓ ' + nazwa, '#b9edaa', 16
       );
 
       y += 30;
 
       if (definicja && definicja.opis) {
         this.dodajTekstDziennika(
-          150, y, definicja.opis, '#fff0d0', 12
+          390, y, definicja.opis, '#fff0d0', 12
         );
         y += 36;
       }
@@ -428,7 +427,6 @@ const QuestJournal = {
 
     this.dziennikElementy.push(element);
 
-    // Dziennik należy do głównego widoku, nie do bocznej kamery.
     if (this.kameraPanelu) {
       this.kameraPanelu.ignore(element);
     }
@@ -448,7 +446,7 @@ const QuestJournal = {
   dodajPrzyciskZamknijDziennik() {
 
     const tlo = this.add.rectangle(
-      400, 465, 100, 32, 0xa07a53
+      640, 465, 100, 32, 0xa07a53
     );
 
     tlo.setStrokeStyle(1, 0xe6c58e);
@@ -468,7 +466,7 @@ const QuestJournal = {
 
     this.dodajElementDziennika(tlo, 14005);
 
-    const napis = this.add.text(400, 465, 'Zamknij', {
+    const napis = this.add.text(640, 465, 'Zamknij', {
       fontFamily: 'Georgia, serif',
       fontSize: '14px',
       color: '#fff5d6'

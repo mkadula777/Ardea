@@ -1,10 +1,10 @@
-
 import Phaser from 'phaser';
 
 import Navigation from '../navigation/Navigation.js';
 import Movement from '../player/Movement.js';
 import NPC from '../npc/NPC.js';
 import UI from '../ui/UI.js';
+import CharacterPanel from '../ui/CharacterPanel.js';
 
 import QuestManager from '../quests/QuestManager.js';
 import QuestJournal from '../quests/QuestJournal.js';
@@ -33,7 +33,6 @@ class GameScene extends Phaser.Scene {
     this.mapaNawigacji = null;
 
     this.celMarker = null;
-
     this.lastPathDistance = null;
     this.trackedPathIndex = -1;
     this.noProgressTime = 0;
@@ -60,6 +59,7 @@ class GameScene extends Phaser.Scene {
       'mapa001',
       '/maps/mapa1/mapka001-phaser.json'
     );
+
     this.load.image('tiles_las', '/maps/mapa1/rpg marker las.png');
     this.load.image('tiles_choinki', '/maps/mapa1/choinki trawa.png');
   }
@@ -73,9 +73,14 @@ class GameScene extends Phaser.Scene {
     );
 
     this.cameras.main.setBackgroundColor('#39734a');
-    this.cameras.main.setViewport(0, 0, 800, 600);
+
+    // MAPA: 880 PX SZEROKOŚCI
+    // LEWY PANEL: 200 PX
+    // PRAWY PANEL: 200 PX
+    this.cameras.main.setViewport(200, 0, 880, 600);
 
     const map = this.make.tilemap({ key: 'mapa001' });
+
     const lasTileset = map.addTilesetImage('rpg marker las', 'tiles_las');
     const choinkiTileset = map.addTilesetImage('choinki trawa', 'tiles_choinki');
 
@@ -105,6 +110,7 @@ class GameScene extends Phaser.Scene {
             obj.width,
             obj.height
           );
+
           this.physics.add.existing(wall, true);
           wall.setVisible(false);
           this.walls.add(wall);
@@ -143,6 +149,7 @@ class GameScene extends Phaser.Scene {
     });
 
     this.player = this.physics.add.sprite(400, 300, 'hero', 0);
+
     this.player.setCollideWorldBounds(true);
     this.player.body.setSize(20, 16);
     this.player.body.setOffset(6, 32);
@@ -157,9 +164,6 @@ class GameScene extends Phaser.Scene {
     this.wilk.body.setAllowGravity(false);
 
     // KOLIZJA WILKA
-    // Przeliczenie ustawień Starca Jana na grafikę 136x136.
-    // Grafika wilka jest wyświetlana w rozmiarze 72x72.
-    // Pole znajduje się w dolnej części grafiki, pod łapami.
     this.wilk.body.setSize(68, 34);
     this.wilk.body.setOffset(34, 102);
 
@@ -186,6 +190,7 @@ class GameScene extends Phaser.Scene {
 
     // RAMKA NAZWY
     const ramkaWilka = this.add.graphics();
+
     ramkaWilka.fillStyle(0x211a12, 0.92);
     ramkaWilka.lineStyle(1, 0xc6a45c, 0.95);
 
@@ -219,6 +224,7 @@ class GameScene extends Phaser.Scene {
     this.physics.add.collider(this.player, this.wilk);
 
     this.cameras.main.startFollow(this.player);
+
     this.cameras.main.setBounds(
       0,
       0,
@@ -237,6 +243,7 @@ class GameScene extends Phaser.Scene {
 
     this.starzec.on('pointerdown', () => {
       if (this.dialogOpen || this.menuNPC || this.journalOpen) return;
+
       this.sterowanieReczne = false;
       this.podejdzDoNPC(this.starzec);
     });
@@ -245,7 +252,8 @@ class GameScene extends Phaser.Scene {
     this.input.on('pointerdown', (pointer, currentlyOver) => {
       if (this.dialogOpen || this.menuNPC || this.journalOpen) return;
 
-      if (pointer.x >= 800) return;
+      // MAPA ZACZYNA SIĘ NA X=200 I KOŃCZY NA X=1080.
+      if (pointer.x < 200 || pointer.x >= 1080) return;
 
       if (currentlyOver && currentlyOver.includes(this.starzec)) return;
       if (!pointer.leftButtonDown()) return;
@@ -261,7 +269,8 @@ class GameScene extends Phaser.Scene {
       this.ustawCel(punkt.x, punkt.y);
     });
 
-    const titleText = this.add.text(20, 20, 'ARDEA - MAPA 001', {
+    // NAPIS NA MAPIE
+    const titleText = this.add.text(220, 20, 'ARDEA - MAPA 001', {
       fontSize: '20px',
       color: '#ffffff',
       backgroundColor: '#00000088',
@@ -271,7 +280,11 @@ class GameScene extends Phaser.Scene {
     titleText.setScrollFactor(0);
     titleText.setDepth(10000);
 
+    // PRAWY PANEL
     this.utworzPanelBoczny();
+
+    // LEWY PANEL POSTACI
+    this.utworzPanelPostaci();
   }
 
   update(time, delta) {
@@ -368,7 +381,8 @@ Object.assign(
   NPC,
   UI,
   QuestManager,
-  QuestJournal
+  QuestJournal,
+  CharacterPanel
 );
 
 export default GameScene;

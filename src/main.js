@@ -4,11 +4,21 @@ import GameScene from './scenes/GameScene.js';
 
 const config = {
   type: Phaser.AUTO,
-  width: 1040,
+
+  width: 1280,
   height: 600,
+
   backgroundColor: '#211a12',
+
   pixelArt: true,
   roundPixels: true,
+
+  scale: {
+    mode: Phaser.Scale.FIT,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+    width: 1280,
+    height: 600
+  },
 
   physics: {
     default: 'arcade',
