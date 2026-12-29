@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+.env
+.env.*
+!.env.example
+.DS_Store
+
+/public/
+maps/
+tilesets/
+*.tiled-project
+*.tiled-session
+main - kopia dzialajaca 28.12.js
+/XP_tiles_PandaMaru_Tempel_B.png
