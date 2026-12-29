@@ -6,7 +6,8 @@ const CharacterPanel = {
   utworzPanelPostaci() {
     this.elementyPaneluPostaci = [];
 
-    this.kameraPostaci = this.cameras.add(0, 0, 240, 600);
+    // LEWY PANEL – 200 × 600
+    this.kameraPostaci = this.cameras.add(0, 0, 200, 600);
     this.kameraPostaci.setScroll(0, 0);
     this.kameraPostaci.ignore(this.children.list);
 
@@ -23,38 +24,40 @@ const CharacterPanel = {
       return element;
     };
 
-    // TŁO PANELU – LEKKO CIEMNIEJSZY BRĄZ
+    // TŁO PANELU
     const tlo = this.add.rectangle(
-      120, 300, 236, 596, 0x765638, 1
+      100, 300, 196, 596, 0x765638, 1
     );
-    tlo.setStrokeStyle(3, 0xb9956c);
+
+    tlo.setStrokeStyle(5, 0xb9956c);
     dodaj(tlo);
 
+    // POSTAĆ GRACZA
     this.postacGracza = PlayerStats.createCharacter(
       'Wędrowiec',
       'wojownik'
     );
 
     this.dodajTekstPostaci(
-      120, 21, 'POSTAĆ', 21, '#fff0bd', true, dodaj
+      100, 21, 'POSTAĆ', 21, '#fff0bd', true, dodaj
     );
 
     this.dodajTekstPostaci(
-      120, 49, this.postacGracza.nickname,
+      100, 49, this.postacGracza.nickname,
       16, '#ffffff', true, dodaj
     );
 
     this.dodajTekstPostaci(
-      120, 72,
+      100, 72,
       'Poziom 1 • ' + PlayerStats.getProfessionName(this.postacGracza),
-      11, '#f0d5a5', false, dodaj
+      10, '#f0d5a5', false, dodaj
     );
 
-    this.dodajLiniePostaci(120, 88, dodaj);
+    this.dodajLiniePostaci(100, 88, dodaj);
 
-    // TYLKO HP
+    // ŻYCIE
     this.dodajPasekPostaci(
-      120, 99,
+      100, 99,
       'ŻYCIE',
       this.postacGracza.resources.hp.current,
       this.postacGracza.resources.hp.max,
@@ -62,87 +65,185 @@ const CharacterPanel = {
       dodaj
     );
 
-    this.dodajLiniePostaci(120, 137, dodaj);
+    this.dodajLiniePostaci(100, 137, dodaj);
 
+    // WYPOSAŻENIE POSTACI
     this.dodajTekstPostaci(
-      120, 151, 'EKWIPUNEK',
+      100, 151, 'WYPOSAŻENIE',
       12, '#fff0bd', true, dodaj
     );
 
-    // EKWIPUNEK – SYMETRYCZNA PIRAMIDKA
-    // Rząd 1: sam hełm
-    this.dodajSlotPostaci(120, 178, 'H', 'Hełm', dodaj);
+    this.dodajSlotPostaci(
+      100, 178, 'H', 'Hełm', dodaj
+    );
 
-    // Rząd 2: naszyjnik i pierścień
-    this.dodajSlotPostaci(101, 216, 'N', 'Naszyjnik', dodaj);
-    this.dodajSlotPostaci(139, 216, 'P', 'Pierścień', dodaj);
+    this.dodajSlotPostaci(
+      81, 216, 'N', 'Naszyjnik', dodaj
+    );
 
-    // Rząd 3: dwie bronie i zbroja
-    this.dodajSlotPostaci(82, 254, 'B', 'Broń lewa', dodaj);
-    this.dodajSlotPostaci(120, 254, 'Z', 'Zbroja', dodaj);
-    this.dodajSlotPostaci(158, 254, 'B', 'Broń prawa', dodaj);
+    this.dodajSlotPostaci(
+      119, 216, 'P', 'Pierścień', dodaj
+    );
 
-    // Rząd 4: buty
-    this.dodajSlotPostaci(120, 292, 'B', 'Buty', dodaj);
+    this.dodajSlotPostaci(
+      62, 254, 'B', 'Broń lewa', dodaj
+    );
 
-    this.dodajLiniePostaci(120, 319, dodaj);
+    this.dodajSlotPostaci(
+      100, 254, 'Z', 'Zbroja', dodaj
+    );
 
+    this.dodajSlotPostaci(
+      138, 254, 'B', 'Broń prawa', dodaj
+    );
+
+    this.dodajSlotPostaci(
+      100, 292, 'B', 'Buty', dodaj
+    );
+
+    this.dodajLiniePostaci(100, 317, dodaj);
+
+    // EKWIPUNEK – DWIE STRONY PO 36 MIEJSC
     this.dodajTekstPostaci(
-      120, 332, 'PLECAK',
+      100, 328, 'PLECAK',
       12, '#fff0bd', true, dodaj
     );
 
-    // PLECAK – 25 SLOTÓW 32 x 32
-    const rozmiar = 32;
+    this.ekwipunekStrony = [
+      Array(36).fill(null),
+      Array(36).fill(null)
+    ];
+
+    this.aktywnaStronaEkwipunku = 0;
+    this.polaEkwipunku = [];
+    this.przyciskiZakladekEkwipunku = [];
+
+    // ZAKŁADKI 1 I 2
+    const szerokoscZakladki = 48;
+    const wysokoscZakladki = 20;
+
+    [0, 1].forEach(numer => {
+      const x = numer === 0 ? 72 : 128;
+
+      const tloZakladki = this.add.rectangle(
+        x, 350,
+        szerokoscZakladki,
+        wysokoscZakladki,
+        0x55402d,
+        1
+      );
+
+      tloZakladki.setStrokeStyle(1, 0xb9956c);
+      dodaj(tloZakladki);
+
+      const napisZakladki = this.add.text(
+        x, 350,
+        String(numer + 1),
+        {
+          fontFamily: 'Georgia, serif',
+          fontSize: '12px',
+          color: '#fff0bd',
+          fontStyle: 'bold'
+        }
+      );
+
+      napisZakladki.setOrigin(0.5);
+      dodaj(napisZakladki);
+
+      tloZakladki.setInteractive({
+        useHandCursor: true
+      });
+
+      tloZakladki.on('pointerdown', () => {
+        this.ustawStroneEkwipunku(numer);
+      });
+
+      this.przyciskiZakladekEkwipunku.push({
+        tlo: tloZakladki,
+        napis: napisZakladki
+      });
+    });
+
+    // SIATKA 6 × 6
+    const rozmiar = 24;
     const odstep = 3;
-    const startX = 34;
-    const startY = 350;
 
-    for (let wiersz = 0; wiersz < 5; wiersz++) {
-      for (let kolumna = 0; kolumna < 5; kolumna++) {
-        const x = startX + kolumna * (rozmiar + odstep);
-        const y = startY + wiersz * (rozmiar + odstep);
+    const startX = 20.5;
+    const startY = 366;
 
-        const slot = this.add.rectangle(
-          x + rozmiar / 2,
-          y + rozmiar / 2,
-          rozmiar,
-          rozmiar,
-          0x55402d,
-          1
-        );
+    for (let strona = 0; strona < 2; strona++) {
+      for (let wiersz = 0; wiersz < 6; wiersz++) {
+        for (let kolumna = 0; kolumna < 6; kolumna++) {
 
-        slot.setStrokeStyle(1, 0xb9956c);
-        dodaj(slot);
+          const indeks = wiersz * 6 + kolumna;
 
-        slot.setInteractive({ useHandCursor: true });
+          const x = startX + kolumna * (rozmiar + odstep);
+          const y = startY + wiersz * (rozmiar + odstep);
 
-        slot.on('pointerover', () => {
-          slot.setFillStyle(0x765638, 1);
-        });
+          const slot = this.add.rectangle(
+            x + rozmiar / 2,
+            y + rozmiar / 2,
+            rozmiar,
+            rozmiar,
+            0x55402d,
+            1
+          );
 
-        slot.on('pointerout', () => {
-          slot.setFillStyle(0x55402d, 1);
-        });
+          slot.setStrokeStyle(1, 0xb9956c);
+          dodaj(slot);
+
+          slot.setInteractive({
+            useHandCursor: true
+          });
+
+          slot.on('pointerover', () => {
+            slot.setFillStyle(0x765638, 1);
+          });
+
+          slot.on('pointerout', () => {
+            slot.setFillStyle(0x55402d, 1);
+          });
+
+          slot.on('pointerdown', () => {
+            const przedmiot =
+              this.ekwipunekStrony[strona][indeks];
+
+            console.log(
+              'Strona:', strona + 1,
+              'Miejsce:', indeks + 1,
+              'Przedmiot:', przedmiot
+            );
+          });
+
+          this.polaEkwipunku.push({
+            slot,
+            strona,
+            indeks
+          });
+        }
       }
     }
 
-    // STATYSTYKI
-    this.dodajLiniePostaci(120, 533, dodaj);
+    this.ustawStroneEkwipunku(0);
 
-    const statystyki = PlayerStats.getStats(this.postacGracza);
+    // STATYSTYKI
+    this.dodajLiniePostaci(100, 533, dodaj);
+
+    const statystyki = PlayerStats.getStats(
+      this.postacGracza
+    );
 
     const tekstStatystyk =
       'SIŁA: ' + statystyki.strength +
-      '     ZRĘCZNOŚĆ: ' + statystyki.dexterity +
+      '   ZRĘCZNOŚĆ: ' + statystyki.dexterity +
       '\nINTELIGENCJA: ' + statystyki.intelligence +
       '\nPANCERZ: ' + statystyki.armor +
-      '     UNIK: ' + statystyki.dodge;
+      '   UNIK: ' + statystyki.dodge;
 
     const statystykiTekst = this.add.text(
-      120, 542, tekstStatystyk, {
+      100, 542, tekstStatystyk, {
         fontFamily: 'Georgia, serif',
-        fontSize: '10px',
+        fontSize: '9px',
         color: '#fff0bd',
         align: 'center',
         lineSpacing: 2
@@ -153,7 +254,57 @@ const CharacterPanel = {
     dodaj(statystykiTekst);
   },
 
-  dodajTekstPostaci(x, y, tekst, rozmiar, kolor, pogrubienie, dodaj) {
+  // PRZEŁĄCZANIE STRON PLECAKA
+  ustawStroneEkwipunku(numer) {
+    if (numer !== 0 && numer !== 1) return;
+
+    this.aktywnaStronaEkwipunku = numer;
+
+    this.polaEkwipunku.forEach(pole => {
+      pole.slot.setVisible(pole.strona === numer);
+    });
+
+    this.przyciskiZakladekEkwipunku.forEach(
+      (zakladka, indeks) => {
+        const aktywna = indeks === numer;
+
+        zakladka.tlo.setFillStyle(
+          aktywna ? 0x987044 : 0x55402d,
+          1
+        );
+
+        zakladka.napis.setColor(
+          aktywna ? '#ffffff' : '#d8bd94'
+        );
+      }
+    );
+  },
+
+  // DODAWANIE PRZEDMIOTU DO PLECAKA
+  dodajPrzedmiotDoEkwipunku(przedmiot) {
+    for (let strona = 0; strona < 2; strona++) {
+      const wolneMiejsce =
+        this.ekwipunekStrony[strona].findIndex(
+          miejsce => miejsce === null
+        );
+
+      if (wolneMiejsce !== -1) {
+        this.ekwipunekStrony[strona][wolneMiejsce] =
+          przedmiot;
+
+        return {
+          strona: strona + 1,
+          miejsce: wolneMiejsce + 1
+        };
+      }
+    }
+
+    return false;
+  },
+
+  dodajTekstPostaci(
+    x, y, tekst, rozmiar, kolor, pogrubienie, dodaj
+  ) {
     const element = this.add.text(x, y, tekst, {
       fontFamily: 'Georgia, serif',
       fontSize: rozmiar + 'px',
@@ -169,17 +320,19 @@ const CharacterPanel = {
 
   dodajLiniePostaci(x, y, dodaj) {
     const linia = this.add.rectangle(
-      x, y, 205, 1, 0xb9956c, 1
+      x, y, 176, 1, 0xb9956c, 1
     );
 
     dodaj(linia);
   },
 
-  dodajPasekPostaci(x, y, nazwa, aktualne, maksymalne, kolor, dodaj) {
-    const szerokosc = 190;
+  dodajPasekPostaci(
+    x, y, nazwa, aktualne, maksymalne, kolor, dodaj
+  ) {
+    const szerokosc = 170;
 
     const etykieta = this.add.text(
-      x - 95, y,
+      x - 85, y,
       nazwa + ': ' + aktualne + '/' + maksymalne,
       {
         fontFamily: 'Georgia, serif',
@@ -225,7 +378,9 @@ const CharacterPanel = {
     slot.setStrokeStyle(1, 0xb9956c);
     dodaj(slot);
 
-    slot.setInteractive({ useHandCursor: true });
+    slot.setInteractive({
+      useHandCursor: true
+    });
 
     const napis = this.add.text(x, y, symbol, {
       fontFamily: 'Georgia, serif',
@@ -246,7 +401,7 @@ const CharacterPanel = {
     });
 
     slot.on('pointerdown', () => {
-      console.log('Slot ekwipunku:', nazwa);
+      console.log('Slot wyposażenia:', nazwa);
     });
   }
 };

@@ -3,20 +3,12 @@ import Phaser from 'phaser';
 
 const UI = {
 
-  // ==================================================
-  // POMOCNICZA OBSŁUGA KAMERY PANELU
-  // ==================================================
-
   ignorujKamerePanelu(element) {
     if (this.kameraPanelu && element) {
       this.kameraPanelu.ignore(element);
     }
     return element;
   },
-
-  // ==================================================
-  // MENU NPC
-  // ==================================================
 
   pokazMenuNPC(x, y) {
     this.zamknijMenuNPC();
@@ -28,19 +20,13 @@ const UI = {
     const menuY = Phaser.Math.Clamp(y, 5, 600 - wysokosc - 5);
 
     const tlo = this.add.rectangle(
-      menuX,
-      menuY,
-      szerokosc,
-      wysokosc,
-      0x222222,
-      0.97
+      menuX, menuY, szerokosc, wysokosc, 0x222222, 0.97
     );
 
     tlo.setOrigin(0, 0);
     tlo.setStrokeStyle(2, 0xc6a45c);
     tlo.setScrollFactor(0);
     tlo.setDepth(12000);
-
     this.ignorujKamerePanelu(tlo);
 
     tlo.setInteractive(
@@ -48,19 +34,13 @@ const UI = {
       Phaser.Geom.Rectangle.Contains
     );
 
-    const napis = this.add.text(
-      menuX + 15,
-      menuY + 9,
-      'Rozmawiaj',
-      {
-        fontSize: '18px',
-        color: '#ffffff'
-      }
-    );
+    const napis = this.add.text(menuX + 15, menuY + 9, 'Rozmawiaj', {
+      fontSize: '18px',
+      color: '#ffffff'
+    });
 
     napis.setScrollFactor(0);
     napis.setDepth(12001);
-
     this.ignorujKamerePanelu(napis);
 
     tlo.on('pointerover', () => {
@@ -73,7 +53,8 @@ const UI = {
       napis.setColor('#ffffff');
     });
 
-    tlo.on('pointerdown', () => {
+    tlo.on('pointerdown', (pointer, localX, localY, event) => {
+      event.stopPropagation();
       this.zamknijMenuNPC();
       this.pokazDialog();
     });
@@ -87,10 +68,6 @@ const UI = {
       this.menuNPC = null;
     }
   },
-
-  // ==================================================
-  // DIALOGUE TREE
-  // ==================================================
 
   pokazDialog() {
     this.zamknijDialog();
@@ -108,6 +85,7 @@ const UI = {
           { tekst: 'Zakończ rozmowę.', nastepny: null }
         ]
       },
+
       jan2: {
         osoba: 'Starzec Jan',
         kolor: '#ffdc83',
@@ -117,6 +95,7 @@ const UI = {
           { tekst: 'Rozumiem. Może jeszcze się rozejrzę.', nastepny: null }
         ]
       },
+
       jan3: {
         osoba: 'Starzec Jan',
         kolor: '#ffdc83',
@@ -126,6 +105,7 @@ const UI = {
           { tekst: 'Może później. Muszę się jeszcze rozejrzeć.', nastepny: null }
         ]
       },
+
       jan4: {
         osoba: 'Wędrowiec',
         kolor: '#a9d6ff',
@@ -143,6 +123,7 @@ const UI = {
     this.wyczyscElementyDialogu();
 
     const wezel = this.dialogSciezka[id];
+
     if (!wezel) {
       this.zamknijDialog();
       return;
@@ -150,23 +131,25 @@ const UI = {
 
     this.utworzPanelDialogu();
 
-    const imie = this.add.text(55, 438, wezel.osoba, {
+    const imie = this.add.text(55, 397, wezel.osoba, {
       fontFamily: 'Georgia, serif',
       fontSize: '21px',
       color: wezel.kolor,
       fontStyle: 'bold'
     });
+
     imie.setScrollFactor(0);
     imie.setDepth(13001);
     this.ignorujKamerePanelu(imie);
 
-    const tekst = this.add.text(55, 469, wezel.tekst, {
+    const tekst = this.add.text(55, 431, wezel.tekst, {
       fontFamily: 'Georgia, serif',
       fontSize: '17px',
       color: '#f1eadb',
-      wordWrap: { width: 690 },
+      wordWrap: { width: 740 },
       lineSpacing: 3
     });
+
     tekst.setScrollFactor(0);
     tekst.setDepth(13001);
     this.ignorujKamerePanelu(tekst);
@@ -176,7 +159,7 @@ const UI = {
     wezel.odpowiedzi.forEach((odpowiedz, indeks) => {
       this.dodajOdpowiedzDialogu(
         45,
-        520 + indeks * 34,
+        486 + indeks * 34,
         710,
         29,
         indeks + 1,
@@ -197,6 +180,7 @@ const UI = {
           'To zlecenie masz już przyjęte lub zostało wcześniej ukończone.'
         );
       }
+
       return;
     }
 
@@ -209,20 +193,24 @@ const UI = {
 
   utworzPanelDialogu() {
     const tlo = this.add.rectangle(
-      400, 510, 760, 170, 0x211a12, 0.97
+      400, 485, 800, 200, 0x211a12, 0.97
     );
+
     tlo.setStrokeStyle(2, 0xc6a45c);
     tlo.setScrollFactor(0);
     tlo.setDepth(13000);
     this.ignorujKamerePanelu(tlo);
+
     this.dialogNPC.push(tlo);
 
     const ozdobnaLinia = this.add.rectangle(
-      400, 462, 720, 1, 0x80613a, 0.9
+      400, 421, 760, 1, 0x80613a, 0.9
     );
+
     ozdobnaLinia.setScrollFactor(0);
     ozdobnaLinia.setDepth(13001);
     this.ignorujKamerePanelu(ozdobnaLinia);
+
     this.dialogNPC.push(ozdobnaLinia);
   },
 
@@ -232,11 +220,11 @@ const UI = {
     const tlo = this.add.rectangle(
       x, y, szerokosc, wysokosc, 0x382c20, 0.95
     );
+
     tlo.setOrigin(0, 0);
     tlo.setStrokeStyle(1, 0x80613a);
     tlo.setScrollFactor(0);
     tlo.setDepth(13002);
-
     this.ignorujKamerePanelu(tlo);
 
     tlo.setInteractive(
@@ -244,16 +232,14 @@ const UI = {
       Phaser.Geom.Rectangle.Contains
     );
 
-    const tekst = this.add.text(
-      x + 12, y + 5, numer + '.  ' + napis, {
-        fontFamily: 'Georgia, serif',
-        fontSize: '15px',
-        color: '#e8d8b8'
-      }
-    );
+    const tekst = this.add.text(x + 12, y + 5, numer + '.  ' + napis, {
+      fontFamily: 'Georgia, serif',
+      fontSize: '15px',
+      color: '#e8d8b8'
+    });
+
     tekst.setScrollFactor(0);
     tekst.setDepth(13003);
-
     this.ignorujKamerePanelu(tekst);
 
     tlo.on('pointerover', () => {
@@ -266,7 +252,11 @@ const UI = {
       tekst.setColor('#e8d8b8');
     });
 
-    tlo.on('pointerdown', akcja);
+    tlo.on('pointerdown', (pointer, localX, localY, event) => {
+      event.stopPropagation();
+      akcja();
+    });
+
     this.dialogNPC.push(tlo, tekst);
   },
 
@@ -274,19 +264,26 @@ const UI = {
     this.wyczyscElementyDialogu();
     this.utworzPanelDialogu();
 
-    const tekst = this.add.text(55, 470, wiadomosc, {
+    const tekst = this.add.text(55, 431, wiadomosc, {
       fontFamily: 'Georgia, serif',
       fontSize: '17px',
       color: '#ffffff',
-      wordWrap: { width: 690 }
+      wordWrap: { width: 740 }
     });
+
     tekst.setScrollFactor(0);
     tekst.setDepth(13001);
     this.ignorujKamerePanelu(tekst);
+
     this.dialogNPC.push(tekst);
 
     this.dodajOdpowiedzDialogu(
-      45, 550, 710, 29, 1, 'Zakończ rozmowę.',
+      45,
+      520,
+      710,
+      29,
+      1,
+      'Zakończ rozmowę.',
       () => this.zamknijDialog()
     );
   },
@@ -295,11 +292,13 @@ const UI = {
     if (this.dialogNPC) {
       this.dialogNPC.forEach(element => element.destroy());
     }
+
     this.dialogNPC = [];
   },
 
   zamknijDialog() {
     this.wyczyscElementyDialogu();
+
     this.dialogNPC = null;
     this.dialogOpen = false;
     this.dialogSciezka = null;

@@ -1,10 +1,7 @@
+
 import Phaser from 'phaser';
 
 const QuestJournal = {
-
-  // ==================================================
-  // PANEL BOCZNY ARDEI
-  // ==================================================
 
   utworzPanelBoczny() {
 
@@ -17,7 +14,7 @@ const QuestJournal = {
     const tlo = this.add.rectangle(
       1180, 300, 196, 596, 0x765638, 1
     );
-    tlo.setStrokeStyle(3, 0xc5a477);
+    tlo.setStrokeStyle(5, 0xc5a477);
     tlo.setDepth(11000);
     this.dodajElementPanelu(tlo);
 
@@ -112,10 +109,6 @@ const QuestJournal = {
     }
   },
 
-  // ==================================================
-  // OTWIERANIE DZIENNIKA
-  // ==================================================
-
   pokazDziennikZadan() {
 
     if (this.dialogOpen || this.menuNPC || this.journalOpen) return;
@@ -153,10 +146,6 @@ const QuestJournal = {
 
     this.odswiezZakladkiDziennika();
   },
-
-  // ==================================================
-  // ZAKŁADKI
-  // ==================================================
 
   odswiezZakladkiDziennika() {
 
@@ -238,10 +227,6 @@ const QuestJournal = {
     }
   },
 
-  // ==================================================
-  // WSZYSTKIE ZADANIA
-  // ==================================================
-
   wyswietlWszystkieZadania() {
 
     const zadania = Object.entries(this.questDefinicje || {});
@@ -309,10 +294,6 @@ const QuestJournal = {
     });
   },
 
-  // ==================================================
-  // AKTYWNE ZADANIA
-  // ==================================================
-
   wyswietlAktywneZadania() {
 
     const zadania = this.pobierzAktywneZadania();
@@ -365,10 +346,6 @@ const QuestJournal = {
     });
   },
 
-  // ==================================================
-  // UKOŃCZONE ZADANIA
-  // ==================================================
-
   wyswietlUkonczoneZadania() {
 
     const zadania = this.questUkonczone || [];
@@ -400,10 +377,6 @@ const QuestJournal = {
       }
     });
   },
-
-  // ==================================================
-  // ELEMENTY OKNA
-  // ==================================================
 
   dodajTekstDziennika(
     x, y, tekst, kolor = '#ffffff', rozmiar = 16, szerokosc = 420
