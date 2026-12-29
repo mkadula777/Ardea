@@ -1,3 +1,4 @@
+
 import Phaser from 'phaser';
 
 import Navigation from '../navigation/Navigation.js';
@@ -31,7 +32,6 @@ class GameScene extends Phaser.Scene {
 
     this.potwory = [];
     this.mapaNawigacji = null;
-
     this.celMarker = null;
     this.lastPathDistance = null;
     this.trackedPathIndex = -1;
@@ -40,6 +40,24 @@ class GameScene extends Phaser.Scene {
     this.celInterakcjiNPC = null;
 
     this.sterowanieReczne = false;
+
+    this.currentMap = null;
+    this.currentMapKey = 'mapa001';
+    this.mapLayers = [];
+    this.transitionObjects = [];
+    this.mapCollider = null;
+
+    this.nazwaWilka = null;
+    this.ramkaWilka = null;
+    this.titleText = null;
+
+    this.przejscieMapa1 = null;
+    this.przejscieMapa2 = null;
+    this.drzwiPrzejscia = null;
+
+    this.przejscieStrefa = null;
+    this.przejscieOverlap = null;
+    this.transitionInProgress = false;
   }
 
   preload() {
@@ -62,6 +80,13 @@ class GameScene extends Phaser.Scene {
 
     this.load.image('tiles_las', '/maps/mapa1/rpg marker las.png');
     this.load.image('tiles_choinki', '/maps/mapa1/choinki trawa.png');
+
+    this.load.tilemapTiledJSON(
+      'mapa002',
+      '/maps/mapa2/mapa2.tmj'
+    );
+
+    this.load.image('tiles_miasto', '/tilesets/base_out_atlas.png');
   }
 
   create() {
@@ -73,61 +98,16 @@ class GameScene extends Phaser.Scene {
     );
 
     this.cameras.main.setBackgroundColor('#39734a');
-
-    // MAPA: 880 PX SZEROKOŚCI
-    // LEWY PANEL: 200 PX
-    // PRAWY PANEL: 200 PX
     this.cameras.main.setViewport(200, 0, 880, 600);
 
     const map = this.make.tilemap({ key: 'mapa001' });
 
-    const lasTileset = map.addTilesetImage('rpg marker las', 'tiles_las');
-    const choinkiTileset = map.addTilesetImage('choinki trawa', 'tiles_choinki');
+    this.currentMap = map;
+    this.currentMapKey = 'mapa001';
 
-    const allTilesets = [lasTileset, choinkiTileset];
-
-    map.createLayer('Warstwa Kafelków 1', allTilesets, 0, 0);
-    map.createLayer('Warstwa Kafelków 2', allTilesets, 0, 0);
-    map.createLayer('Warstwa Kafelków 3', allTilesets, 0, 0);
-
-    this.physics.world.setBounds(
-      0,
-      0,
-      map.widthInPixels,
-      map.heightInPixels
-    );
-
-    const collisionLayer = map.getObjectLayer('kolizje');
-
-    if (collisionLayer) {
-      this.walls = this.physics.add.staticGroup();
-
-      collisionLayer.objects.forEach(obj => {
-        if (obj.width > 0 && obj.height > 0) {
-          const wall = this.add.rectangle(
-            obj.x + obj.width / 2,
-            obj.y + obj.height / 2,
-            obj.width,
-            obj.height
-          );
-
-          this.physics.add.existing(wall, true);
-          wall.setVisible(false);
-          this.walls.add(wall);
-
-          this.obstacleRects.push({
-            x: obj.x,
-            y: obj.y,
-            width: obj.width,
-            height: obj.height
-          });
-        }
-      });
-
-      console.log('Wczytano przeszkody:', this.walls.getLength());
-    } else {
-      console.error('NIE ZNALEZIONO WARSTWY KOLIZJE!');
-    }
+    this.utworzWarstwyMapy(map);
+    this.utworzKolizjeMapy(map);
+    this.ustawGraniceMapy(map);
 
     const directions = [
       ['down', 0],
@@ -137,6 +117,8 @@ class GameScene extends Phaser.Scene {
     ];
 
     directions.forEach(([name, start]) => {
+      if (this.anims.exists(name)) return;
+
       this.anims.create({
         key: name,
         frames: this.anims.generateFrameNumbers('hero', {
@@ -154,27 +136,28 @@ class GameScene extends Phaser.Scene {
     this.player.body.setSize(20, 16);
     this.player.body.setOffset(6, 32);
 
-    this.starzec = this.dodajNPC(500, 300, 'starzec', 1);
+    this.starzec = this.dodajNPC(
+      500,
+      300,
+      'starzec',
+      1,
+      'Starzec Jan'
+    );
 
-    // WILK
     this.wilk = this.physics.add.sprite(650, 400, 'wilk');
 
     this.wilk.setDisplaySize(72, 72);
     this.wilk.body.setImmovable(true);
     this.wilk.body.setAllowGravity(false);
-
-    // KOLIZJA WILKA
     this.wilk.body.setSize(68, 34);
     this.wilk.body.setOffset(34, 102);
 
-    // REJESTR POTWORA
     this.potwory.push({
       obiekt: this.wilk,
       aktywny: true
     });
 
-    // NAZWA WILKA
-    const nazwaWilka = this.add.text(
+    this.nazwaWilka = this.add.text(
       this.wilk.x,
       this.wilk.y - 52,
       'Wilk (1 lvl)',
@@ -186,51 +169,22 @@ class GameScene extends Phaser.Scene {
       }
     );
 
-    nazwaWilka.setOrigin(0.5, 1);
+    this.nazwaWilka.setOrigin(0.5, 1);
 
-    // RAMKA NAZWY
-    const ramkaWilka = this.add.graphics();
-
-    ramkaWilka.fillStyle(0x211a12, 0.92);
-    ramkaWilka.lineStyle(1, 0xc6a45c, 0.95);
-
-    ramkaWilka.fillRoundedRect(
-      this.wilk.x - nazwaWilka.width / 2 - 4,
-      this.wilk.y - 52 - nazwaWilka.height - 2,
-      nazwaWilka.width + 8,
-      nazwaWilka.height + 4,
-      3
-    );
-
-    ramkaWilka.strokeRoundedRect(
-      this.wilk.x - nazwaWilka.width / 2 - 4,
-      this.wilk.y - 52 - nazwaWilka.height - 2,
-      nazwaWilka.width + 8,
-      nazwaWilka.height + 4,
-      3
-    );
+    this.ramkaWilka = this.add.graphics();
+    this.rysujRamkeWilka();
 
     this.wilk.setDepth(this.wilk.y + 48);
-    ramkaWilka.setDepth(this.wilk.y + 49);
-    nazwaWilka.setDepth(this.wilk.y + 50);
+    this.ramkaWilka.setDepth(this.wilk.y + 49);
+    this.nazwaWilka.setDepth(this.wilk.y + 50);
 
-    this.ignorujKamerePanelu(ramkaWilka);
-    this.ignorujKamerePanelu(nazwaWilka);
+    this.ignorujKamerePanelu(this.ramkaWilka);
+    this.ignorujKamerePanelu(this.nazwaWilka);
 
-    if (this.walls) {
-      this.physics.add.collider(this.player, this.walls);
-    }
-
+    this.dodajKolizjeGraczaZMapa();
     this.physics.add.collider(this.player, this.wilk);
 
     this.cameras.main.startFollow(this.player);
-
-    this.cameras.main.setBounds(
-      0,
-      0,
-      map.widthInPixels,
-      map.heightInPixels
-    );
 
     this.keys = this.input.keyboard.addKeys(
       'W,A,S,D,UP,DOWN,LEFT,RIGHT,ESC,J'
@@ -248,15 +202,17 @@ class GameScene extends Phaser.Scene {
       this.podejdzDoNPC(this.starzec);
     });
 
-    // KLIKANIE MYSZĄ NA MAPIE
+    this.znajdzPrzejscieMapy1(map);
+    this.utworzDrzwiPrzejscia();
+
+    // Kliknięcie służy wyłącznie do wyznaczania celu ruchu.
+    // Nie ma tutaj żadnego teleportowania ani sprawdzania drzwi.
     this.input.on('pointerdown', (pointer, currentlyOver) => {
       if (this.dialogOpen || this.menuNPC || this.journalOpen) return;
-
-      // MAPA ZACZYNA SIĘ NA X=200 I KOŃCZY NA X=1080.
       if (pointer.x < 200 || pointer.x >= 1080) return;
+      if (!pointer.leftButtonDown()) return;
 
       if (currentlyOver && currentlyOver.includes(this.starzec)) return;
-      if (!pointer.leftButtonDown()) return;
 
       const punkt = this.cameras.main.getWorldPoint(
         pointer.x,
@@ -265,27 +221,620 @@ class GameScene extends Phaser.Scene {
 
       this.sterowanieReczne = false;
       this.zatrzymajRuch();
-
       this.ustawCel(punkt.x, punkt.y);
     });
 
-    // NAPIS NA MAPIE
-    const titleText = this.add.text(220, 20, 'ARDEA - MAPA 001', {
-      fontSize: '20px',
-      color: '#ffffff',
-      backgroundColor: '#00000088',
-      padding: { x: 8, y: 4 }
-    });
+    this.titleText = this.add.text(
+      220,
+      20,
+      'ARDEA - MAPA 001',
+      {
+        fontSize: '20px',
+        color: '#ffffff',
+        backgroundColor: '#00000088',
+        padding: { x: 8, y: 4 }
+      }
+    );
 
-    titleText.setScrollFactor(0);
-    titleText.setDepth(10000);
+    this.titleText.setScrollFactor(0);
+    this.titleText.setDepth(10000);
 
-    // PRAWY PANEL
     this.utworzPanelBoczny();
-
-    // LEWY PANEL POSTACI
     this.utworzPanelPostaci();
   }
+
+  // =====================================================
+  // WARSTWY MAPY
+  // =====================================================
+
+  utworzWarstwyMapy(map) {
+    this.mapLayers = [];
+
+    let tilesets = [];
+
+    if (this.currentMapKey === 'mapa001') {
+      const lasTileset = map.addTilesetImage(
+        'rpg marker las',
+        'tiles_las'
+      );
+
+      const choinkiTileset = map.addTilesetImage(
+        'choinki trawa',
+        'tiles_choinki'
+      );
+
+      tilesets = [lasTileset, choinkiTileset].filter(Boolean);
+    } else {
+      const choinkiTileset = map.addTilesetImage(
+        'choinki trawa',
+        'tiles_choinki'
+      );
+
+      const miastoTileset = map.addTilesetImage(
+        'miasto',
+        'tiles_miasto'
+      );
+
+      tilesets = [choinkiTileset, miastoTileset].filter(Boolean);
+    }
+
+    console.log('Warstwy mapy:', map.layers.map(layer => layer.name));
+    console.log('Rozpoznane tilesety:', tilesets.length);
+
+    map.layers.forEach(layerData => {
+      const layer = map.createLayer(
+        layerData.name,
+        tilesets,
+        0,
+        0
+      );
+
+      if (layer) {
+        this.mapLayers.push(layer);
+        console.log('Utworzono warstwę:', layerData.name);
+      } else {
+        console.error('Nie udało się utworzyć warstwy:', layerData.name);
+      }
+    });
+
+    console.log(
+      'Utworzono warstwy mapy:',
+      this.currentMapKey,
+      this.mapLayers.length
+    );
+  }
+
+  // =====================================================
+  // GRANICE MAPY
+  // =====================================================
+
+  ustawGraniceMapy(map) {
+    this.physics.world.setBounds(
+      0,
+      0,
+      map.widthInPixels,
+      map.heightInPixels
+    );
+
+    this.cameras.main.setBounds(
+      0,
+      0,
+      map.widthInPixels,
+      map.heightInPixels
+    );
+  }
+
+  ograniczPozycjeGracza() {
+    if (!this.player || !this.currentMap) return;
+
+    const map = this.currentMap;
+
+    this.player.x = Phaser.Math.Clamp(
+      this.player.x,
+      16,
+      map.widthInPixels - 16
+    );
+
+    this.player.y = Phaser.Math.Clamp(
+      this.player.y,
+      24,
+      map.heightInPixels - 24
+    );
+  }
+
+  // =====================================================
+  // KOLIZJE MAPY
+  // =====================================================
+
+  utworzKolizjeMapy(map) {
+    this.obstacleRects = [];
+    this.walls = this.physics.add.staticGroup();
+
+    const collisionLayer = map.getObjectLayer('kolizje');
+
+    if (!collisionLayer) {
+      console.error('NIE ZNALEZIONO WARSTWY KOLIZJE!');
+      return;
+    }
+
+    collisionLayer.objects.forEach(obj => {
+      if (!obj.width || !obj.height) return;
+
+      const wall = this.add.rectangle(
+        obj.x + obj.width / 2,
+        obj.y + obj.height / 2,
+        obj.width,
+        obj.height
+      );
+
+      this.physics.add.existing(wall, true);
+
+      wall.setVisible(false);
+      this.walls.add(wall);
+
+      this.obstacleRects.push({
+        x: obj.x,
+        y: obj.y,
+        width: obj.width,
+        height: obj.height
+      });
+    });
+
+    console.log('Wczytano przeszkody:', this.walls.getLength());
+  }
+
+  dodajKolizjeGraczaZMapa() {
+    if (this.mapCollider) {
+      this.mapCollider.destroy();
+      this.mapCollider = null;
+    }
+
+    if (this.walls) {
+      this.mapCollider = this.physics.add.collider(
+        this.player,
+        this.walls
+      );
+    }
+  }
+
+  // =====================================================
+  // WARSTWA PRZEJŚĆ
+  // =====================================================
+
+  znajdzWarstwePrzejsc(map) {
+    return (
+      map.getObjectLayer('przejścia') ||
+      map.getObjectLayer('przejscia') ||
+      map.getObjectLayer('Przejścia') ||
+      map.getObjectLayer('Przejscia')
+    );
+  }
+
+  // =====================================================
+  // PRZEJŚCIE MAPY 1
+  // =====================================================
+
+  znajdzPrzejscieMapy1(map) {
+    const layer = this.znajdzWarstwePrzejsc(map);
+
+    let srodekX = map.widthInPixels / 2;
+
+    if (layer && layer.objects.length > 0) {
+      const dolne = layer.objects
+        .filter(obj =>
+          obj.width > 0 &&
+          obj.height > 0 &&
+          obj.y + obj.height >= map.heightInPixels - 64
+        )
+        .sort((a, b) => b.y - a.y);
+
+      if (dolne.length > 0) {
+        srodekX = dolne[0].x + dolne[0].width / 2;
+      }
+    }
+
+    this.przejscieMapa1 = {
+      x: srodekX - 40,
+      y: map.heightInPixels - 48,
+      width: 80,
+      height: 48
+    };
+
+    console.log('Przejście mapa 1:', this.przejscieMapa1);
+  }
+
+  // =====================================================
+  // PRZEJŚCIE MAPY 2
+  // =====================================================
+
+  znajdzPrzejscieMapy2(map) {
+    const layer = this.znajdzWarstwePrzejsc(map);
+
+    let srodekX = map.widthInPixels / 2;
+
+    if (layer && layer.objects.length > 0) {
+      const gorne = layer.objects
+        .filter(obj => obj.width > 0 && obj.height > 0)
+        .sort((a, b) => a.y - b.y);
+
+      if (gorne.length > 0) {
+        srodekX = gorne[0].x + gorne[0].width / 2;
+      }
+    }
+
+    this.przejscieMapa2 = {
+      x: srodekX - 40,
+      y: 0,
+      width: 80,
+      height: 48
+    };
+
+    console.log('Przejście mapa 2:', this.przejscieMapa2);
+  }
+
+  // =====================================================
+  // DRZWI I FIZYCZNA STREFA PRZEJŚCIA
+  // =====================================================
+
+  utworzDrzwiPrzejscia() {
+    this.usunStrefePrzejscia();
+
+    if (this.drzwiPrzejscia) {
+      this.drzwiPrzejscia.destroy();
+      this.drzwiPrzejscia = null;
+    }
+
+    const p = this.currentMapKey === 'mapa001'
+      ? this.przejscieMapa1
+      : this.przejscieMapa2;
+
+    if (!p) return;
+
+    // Strefa aktywacji jest mniejsza od grafiki drzwi.
+    // Uruchamia przejście wyłącznie przy fizycznym kontakcie.
+    const strefaX = p.x + 8;
+    const strefaY = p.y + 12;
+    const strefaSzerokosc = 64;
+    const strefaWysokosc = 24;
+
+    this.przejscieStrefa = this.add.zone(
+      strefaX + strefaSzerokosc / 2,
+      strefaY + strefaWysokosc / 2,
+      strefaSzerokosc,
+      strefaWysokosc
+    );
+
+    this.physics.add.existing(this.przejscieStrefa, true);
+
+    this.przejscieOverlap = this.physics.add.overlap(
+      this.player,
+      this.przejscieStrefa,
+      () => {
+        if (this.transitionInProgress) return;
+
+        this.transitionInProgress = true;
+
+        console.log(
+          'FIZYCZNY KONTAKT Z DRZWIAMI:',
+          this.currentMapKey
+        );
+
+        if (this.currentMapKey === 'mapa001') {
+          this.przelaczNaMape2();
+        } else {
+          this.przelaczNaMape1();
+        }
+      }
+    );
+
+    const g = this.add.graphics();
+    this.drzwiPrzejscia = g;
+
+    const x = p.x;
+    const y = p.y;
+
+    // Cień.
+    g.fillStyle(0x17120d, 0.4);
+    g.fillEllipse(x + 40, y + 46, 84, 9);
+
+    // Zewnętrzna rama.
+    g.fillStyle(0x382216, 1);
+    g.fillRect(x, y, 80, 48);
+
+    g.lineStyle(3, 0x21140c, 1);
+    g.strokeRect(x, y, 80, 48);
+
+    // Wewnętrzna rama.
+    g.fillStyle(0x62401f, 1);
+    g.fillRect(x + 4, y + 4, 72, 40);
+
+    g.lineStyle(2, 0x29180e, 1);
+    g.strokeRect(x + 4, y + 4, 72, 40);
+
+    // Lewe skrzydło.
+    g.fillStyle(0x80502a, 1);
+    g.fillRect(x + 7, y + 7, 31, 34);
+
+    // Prawe skrzydło.
+    g.fillStyle(0x704321, 1);
+    g.fillRect(x + 42, y + 7, 31, 34);
+
+    // Pionowe deski.
+    g.lineStyle(1, 0x412614, 1);
+
+    [14, 23, 32].forEach(px => {
+      g.lineBetween(x + px, y + 9, x + px, y + 39);
+    });
+
+    [49, 58, 67].forEach(px => {
+      g.lineBetween(x + px, y + 9, x + px, y + 39);
+    });
+
+    // Poprzeczne wzmocnienia.
+    g.fillStyle(0x4c2c17, 1);
+    g.fillRect(x + 8, y + 14, 30, 4);
+    g.fillRect(x + 8, y + 31, 30, 4);
+    g.fillRect(x + 42, y + 14, 30, 4);
+    g.fillRect(x + 42, y + 31, 30, 4);
+
+    // Środkowe łączenie.
+    g.lineStyle(2, 0x24150c, 1);
+    g.lineBetween(x + 40, y + 5, x + 40, y + 43);
+
+    // Metalowe zawiasy.
+    g.fillStyle(0xb18a4d, 1);
+    g.fillRect(x + 7, y + 10, 5, 6);
+    g.fillRect(x + 7, y + 32, 5, 6);
+    g.fillRect(x + 68, y + 10, 5, 6);
+    g.fillRect(x + 68, y + 32, 5, 6);
+
+    // Klamki.
+    g.fillStyle(0xd6b66e, 1);
+    g.fillCircle(x + 34, y + 24, 3);
+    g.fillCircle(x + 46, y + 24, 3);
+
+    g.setDepth(y + 47);
+
+    console.log(
+      'Utworzono drzwi i fizyczną strefę:',
+      this.currentMapKey,
+      strefaSzerokosc,
+      'x',
+      strefaWysokosc
+    );
+  }
+
+  usunStrefePrzejscia() {
+    if (this.przejscieOverlap) {
+      this.przejscieOverlap.destroy();
+      this.przejscieOverlap = null;
+    }
+
+    if (this.przejscieStrefa) {
+      this.przejscieStrefa.destroy();
+      this.przejscieStrefa = null;
+    }
+  }
+
+  // =====================================================
+  // SPRZĄTANIE MAPY
+  // =====================================================
+
+  usunAktualneWarstwyMapy() {
+    if (this.mapCollider) {
+      this.mapCollider.destroy();
+      this.mapCollider = null;
+    }
+
+    this.usunStrefePrzejscia();
+
+    if (this.drzwiPrzejscia) {
+      this.drzwiPrzejscia.destroy();
+      this.drzwiPrzejscia = null;
+    }
+
+    if (this.mapLayers) {
+      this.mapLayers.forEach(layer => {
+        if (layer) layer.destroy();
+      });
+    }
+
+    this.mapLayers = [];
+
+    if (this.walls) {
+      this.walls.clear(true, true);
+      this.walls.destroy(true);
+      this.walls = null;
+    }
+
+    this.obstacleRects = [];
+    this.path = [];
+    this.pathIndex = 0;
+    this.navigationGrid = [];
+  }
+
+  // =====================================================
+  // MAPA 1 -> MAPA 2
+  // =====================================================
+
+  przelaczNaMape2() {
+    if (this.currentMapKey !== 'mapa001') return;
+
+    console.log('Przejście z mapy 1 na mapę 2');
+
+    this.zatrzymajRuch();
+
+    this.sterowanieReczne = false;
+    this.path = [];
+    this.pathIndex = 0;
+
+    this.usunAktualneWarstwyMapy();
+
+    // Ukrywamy NPC razem z jego etykietą.
+    this.starzec.setVisible(false);
+    this.starzec.setActive(false);
+    this.starzec.disableInteractive();
+
+    if (this.starzec.body) {
+      this.starzec.body.enable = false;
+    }
+
+    this.ustawWidocznoscEtykietyNPC(this.starzec, false);
+
+    // Ukrywamy wilka.
+    this.wilk.setVisible(false);
+
+    if (this.wilk.body) {
+      this.wilk.body.enable = false;
+    }
+
+    this.nazwaWilka.setVisible(false);
+    this.ramkaWilka.setVisible(false);
+
+    this.currentMapKey = 'mapa002';
+
+    const map = this.make.tilemap({
+      key: 'mapa002'
+    });
+
+    this.currentMap = map;
+
+    this.utworzWarstwyMapy(map);
+    this.utworzKolizjeMapy(map);
+    this.ustawGraniceMapy(map);
+
+    this.znajdzPrzejscieMapy2(map);
+    this.utworzDrzwiPrzejscia();
+
+    // Start poniżej drzwi, bez aktywowania ich od razu.
+    this.player.body.reset(
+      this.przejscieMapa2.x + 40,
+      80
+    );
+
+    this.player.setVelocity(0, 0);
+
+    this.dodajKolizjeGraczaZMapa();
+
+    this.mapaNawigacji = map;
+    this.zbudujSiatkeNawigacji(map);
+
+    this.titleText.setText('ARDEA - MAPA 002');
+
+    this.cameras.main.centerOn(this.player.x, this.player.y);
+
+    this.transitionInProgress = false;
+
+    console.log('Załadowano mapę 2.');
+  }
+
+  // =====================================================
+  // MAPA 2 -> MAPA 1
+  // =====================================================
+
+  przelaczNaMape1() {
+    if (this.currentMapKey !== 'mapa002') return;
+
+    console.log('Powrót z mapy 2 na mapę 1');
+
+    this.zatrzymajRuch();
+
+    this.sterowanieReczne = false;
+    this.path = [];
+    this.pathIndex = 0;
+
+    this.usunAktualneWarstwyMapy();
+
+    this.currentMapKey = 'mapa001';
+
+    const map = this.make.tilemap({
+      key: 'mapa001'
+    });
+
+    this.currentMap = map;
+
+    this.utworzWarstwyMapy(map);
+    this.utworzKolizjeMapy(map);
+    this.ustawGraniceMapy(map);
+
+    this.znajdzPrzejscieMapy1(map);
+    this.utworzDrzwiPrzejscia();
+
+    // Przywracamy NPC.
+    this.starzec.setVisible(true);
+    this.starzec.setActive(true);
+    this.starzec.setPosition(500, 300);
+    this.starzec.setInteractive({ useHandCursor: true });
+
+    if (this.starzec.body) {
+      this.starzec.body.enable = true;
+      this.starzec.body.reset(500, 300);
+    }
+
+    this.ustawWidocznoscEtykietyNPC(this.starzec, true);
+    this.aktualizujEtykieteNPC(this.starzec);
+
+    // Przywracamy wilka.
+    this.wilk.setVisible(true);
+    this.wilk.setActive(true);
+
+    if (this.wilk.body) {
+      this.wilk.body.enable = true;
+      this.wilk.body.reset(650, 400);
+    }
+
+    this.nazwaWilka.setVisible(true);
+    this.ramkaWilka.setVisible(true);
+
+    this.rysujRamkeWilka();
+
+    this.wilk.setDepth(this.wilk.y + 48);
+    this.ramkaWilka.setDepth(this.wilk.y + 49);
+    this.nazwaWilka.setDepth(this.wilk.y + 50);
+
+    // Powrót na dół mapy 1, poza strefą drzwi.
+    const x = this.przejscieMapa1.x + 40;
+    const y = map.heightInPixels - 96;
+
+    this.player.body.reset(x, y);
+    this.player.setVelocity(0, 0);
+
+    this.dodajKolizjeGraczaZMapa();
+
+    this.mapaNawigacji = map;
+    this.zbudujSiatkeNawigacji(map);
+
+    this.titleText.setText('ARDEA - MAPA 001');
+
+    this.cameras.main.centerOn(this.player.x, this.player.y);
+
+    this.transitionInProgress = false;
+
+    console.log('Załadowano ponownie mapę 1.');
+  }
+
+  // =====================================================
+  // RAMKA WILKA
+  // =====================================================
+
+  rysujRamkeWilka() {
+    this.ramkaWilka.clear();
+
+    this.ramkaWilka.fillStyle(0x211a12, 0.92);
+    this.ramkaWilka.lineStyle(1, 0xc6a45c, 0.95);
+
+    const x = this.wilk.x - this.nazwaWilka.width / 2 - 4;
+    const y = this.wilk.y - 52 - this.nazwaWilka.height - 2;
+    const width = this.nazwaWilka.width + 8;
+    const height = this.nazwaWilka.height + 4;
+
+    this.ramkaWilka.fillRoundedRect(x, y, width, height, 3);
+    this.ramkaWilka.strokeRoundedRect(x, y, width, height, 3);
+  }
+
+  // =====================================================
+  // UPDATE
+  // =====================================================
 
   update(time, delta) {
     const k = this.keys;
@@ -356,7 +905,6 @@ class GameScene extends Phaser.Scene {
       } else if (dy > 0) {
         this.player.anims.play('down', true);
       }
-
     } else {
       this.sterowanieReczne = false;
 
@@ -369,8 +917,14 @@ class GameScene extends Phaser.Scene {
       }
     }
 
+    this.ograniczPozycjeGracza();
+
     this.player.setDepth(this.player.y + 48);
-    this.starzec.setDepth(this.starzec.y + 48);
+
+    if (this.currentMapKey === 'mapa001') {
+      this.starzec.setDepth(this.starzec.y + 48);
+      this.aktualizujEtykieteNPC(this.starzec);
+    }
   }
 }
 
