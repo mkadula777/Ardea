@@ -17,7 +17,6 @@ class GameScene extends Phaser.Scene {
     this.menuNPC = null;
     this.dialogNPC = null;
     this.dialogOpen = false;
-
     this.journalOpen = false;
     this.dziennikElementy = null;
     this.zakladkaDziennika = 'wszystkie';
@@ -38,7 +37,6 @@ class GameScene extends Phaser.Scene {
     this.lastPathDistance = null;
     this.trackedPathIndex = -1;
     this.noProgressTime = 0;
-
     this.oczekujeNaNPC = false;
     this.celInterakcjiNPC = null;
 
@@ -62,7 +60,6 @@ class GameScene extends Phaser.Scene {
       'mapa001',
       '/maps/mapa1/mapka001-phaser.json'
     );
-
     this.load.image('tiles_las', '/maps/mapa1/rpg marker las.png');
     this.load.image('tiles_choinki', '/maps/mapa1/choinki trawa.png');
   }
@@ -79,7 +76,6 @@ class GameScene extends Phaser.Scene {
     this.cameras.main.setViewport(0, 0, 800, 600);
 
     const map = this.make.tilemap({ key: 'mapa001' });
-
     const lasTileset = map.addTilesetImage('rpg marker las', 'tiles_las');
     const choinkiTileset = map.addTilesetImage('choinki trawa', 'tiles_choinki');
 
@@ -109,7 +105,6 @@ class GameScene extends Phaser.Scene {
             obj.width,
             obj.height
           );
-
           this.physics.add.existing(wall, true);
           wall.setVisible(false);
           this.walls.add(wall);
@@ -148,7 +143,6 @@ class GameScene extends Phaser.Scene {
     });
 
     this.player = this.physics.add.sprite(400, 300, 'hero', 0);
-
     this.player.setCollideWorldBounds(true);
     this.player.body.setSize(20, 16);
     this.player.body.setOffset(6, 32);
@@ -162,9 +156,12 @@ class GameScene extends Phaser.Scene {
     this.wilk.body.setImmovable(true);
     this.wilk.body.setAllowGravity(false);
 
-    // TAKI SAM ROZMIAR KOLIZJI JAK U STARCA JANA
-    this.wilk.body.setSize(16, 8);
-    this.wilk.body.setOffset(8, 24);
+    // KOLIZJA WILKA
+    // Przeliczenie ustawień Starca Jana na grafikę 136x136.
+    // Grafika wilka jest wyświetlana w rozmiarze 72x72.
+    // Pole znajduje się w dolnej części grafiki, pod łapami.
+    this.wilk.body.setSize(68, 34);
+    this.wilk.body.setOffset(34, 102);
 
     // REJESTR POTWORA
     this.potwory.push({
@@ -189,7 +186,6 @@ class GameScene extends Phaser.Scene {
 
     // RAMKA NAZWY
     const ramkaWilka = this.add.graphics();
-
     ramkaWilka.fillStyle(0x211a12, 0.92);
     ramkaWilka.lineStyle(1, 0xc6a45c, 0.95);
 
@@ -241,7 +237,6 @@ class GameScene extends Phaser.Scene {
 
     this.starzec.on('pointerdown', () => {
       if (this.dialogOpen || this.menuNPC || this.journalOpen) return;
-
       this.sterowanieReczne = false;
       this.podejdzDoNPC(this.starzec);
     });
