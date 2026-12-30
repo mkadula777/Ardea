@@ -307,21 +307,20 @@ const Navigation = {
         }
       }
       kandydaci.sort((a, b) => a.d - b.d);
-      if (!kandydaci.length) {
-        const najblizszy = this.znajdzNajblizszeWolnePole(gx, gy);
-        if (najblizszy) kandydaci.push(najblizszy);
-      }
-
       if (!start) return;
       let trasa = null;
       for (const cel of kandydaci) {
         trasa = this.znajdzTrase(start, cel);
         if (trasa?.length) break;
       }
+
+      // Gdy kliknięty kafelek jest zablokowany lub nieosiągalny,
+      // wybieramy najbliższy osiągalny punkt z obszaru dostępnego graczowi.
       if (!trasa?.length) {
-        console.log('Nie można dotrzeć do wskazanego kafelka.');
-        return;
+        trasa = this.znajdzTrasePrzyKolizji(start, srodekX, srodekY, maxX, maxY);
       }
+      if (!trasa?.length) return;
+
       this.path = trasa.map(punkt => ({
         x: (punkt.x + 0.5) * this.gridCellSize,
         y: (punkt.y + 0.5) * this.gridCellSize
@@ -337,9 +336,49 @@ const Navigation = {
     this.trackedPathIndex = -1;
     this.noProgressTime = 0;
 
-    this.pokazZnacznikCelu(srodekX, srodekY);
+    const rzeczywistyCel = this.path[this.path.length - 1];
+    this.pokazZnacznikCelu(rzeczywistyCel.x, rzeczywistyCel.y);
 
     console.log('Wyznaczono trasę. Liczba punktów:', this.path.length);
+  },
+
+  // Jedno przeszukanie osiągalnego obszaru zamiast wielu prób A*.
+  znajdzTrasePrzyKolizji(start, celX, celY, maxX, maxY) {
+    const r = this.gridCellSize;
+    const kolejka = [{ x: start.x, y: start.y, parent: null }];
+    const odwiedzone = new Set([`${start.x},${start.y}`]);
+    const kierunki = [[0,-1], [0,1], [-1,0], [1,0]];
+    let najlepszy = null;
+    let minD = Infinity;
+
+    for (let i = 0; i < kolejka.length; i++) {
+      const p = kolejka[i];
+      const px = (p.x + 0.5) * r;
+      const py = (p.y + 0.5) * r;
+      const d = (px - celX) ** 2 + (py - celY) ** 2;
+      if (d < minD) {
+        najlepszy = p;
+        minD = d;
+      }
+      for (const [dx, dy] of kierunki) {
+        const x = p.x + dx;
+        const y = p.y + dy;
+        const klucz = `${x},${y}`;
+        if (odwiedzone.has(klucz) || !this.navigationGrid[y]?.[x]) continue;
+        const nx = (x + 0.5) * r;
+        const ny = (y + 0.5) * r;
+        if (nx < 16 || nx > maxX - 16 || ny < 24 || ny > maxY - 24) continue;
+        if (!this.czyOdcinekWolny(px, py, nx, ny)) continue;
+        odwiedzone.add(klucz);
+        kolejka.push({ x, y, parent: p });
+      }
+    }
+    const wynik = [];
+    while (najlepszy) {
+      wynik.push({ x: najlepszy.x, y: najlepszy.y });
+      najlepszy = najlepszy.parent;
+    }
+    return wynik.reverse();
   },
 
   znajdzTrase(start, cel) {
