@@ -154,10 +154,8 @@ const NPC = {
   },
 
   otworzMenuPrzyNPC(npc) {
-    const ekranX = npc.x - this.cameras.main.scrollX;
-    const ekranY = npc.y - this.cameras.main.scrollY;
-
-    this.pokazMenuNPC(ekranX, ekranY);
+    const punkt = this.pozycjaNPCNaInterfejsie(npc);
+    this.pokazMenuNPC(punkt.x, punkt.y);
   }
 };
 

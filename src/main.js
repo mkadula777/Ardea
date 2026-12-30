@@ -33,6 +33,8 @@ const game = new Phaser.Game(config);
 game.events.once(Phaser.Core.Events.READY, () => {
   const canvas = game.canvas;
 
+  canvas.style.setProperty('image-rendering', 'pixelated', 'important');
+
   canvas.style.setProperty(
     'outline',
     '13px solid #49301f',

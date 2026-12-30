@@ -6,6 +6,7 @@ import Movement from '../player/Movement.js';
 import NPC from '../npc/NPC.js';
 import UI from '../ui/UI.js';
 import CharacterPanel from '../ui/CharacterPanel.js';
+import GraphicsSettings from '../ui/GraphicsSettings.js';
 
 import QuestManager from '../quests/QuestManager.js';
 import QuestJournal from '../quests/QuestJournal.js';
@@ -44,6 +45,7 @@ class GameScene extends Phaser.Scene {
     this.currentMap = null;
     this.currentMapKey = 'mapa001';
     this.mapLayers = [];
+    this.teksturaMapy = null;
     this.transitionObjects = [];
     this.mapCollider = null;
 
@@ -196,7 +198,7 @@ class GameScene extends Phaser.Scene {
     this.starzec.setInteractive({ useHandCursor: true });
 
     this.starzec.on('pointerdown', () => {
-      if (this.dialogOpen || this.menuNPC || this.journalOpen) return;
+      if (this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
 
       this.sterowanieReczne = false;
       this.podejdzDoNPC(this.starzec);
@@ -208,8 +210,10 @@ class GameScene extends Phaser.Scene {
     // Kliknięcie służy wyłącznie do wyznaczania celu ruchu.
     // Nie ma tutaj żadnego teleportowania ani sprawdzania drzwi.
     this.input.on('pointerdown', (pointer, currentlyOver) => {
-      if (this.dialogOpen || this.menuNPC || this.journalOpen) return;
-      if (pointer.x < 200 || pointer.x >= 1080) return;
+      if (this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
+      const kamera = this.cameras.main;
+      if (pointer.x < kamera.x || pointer.x >= kamera.x + kamera.width ||
+          pointer.y < kamera.y || pointer.y >= kamera.y + kamera.height) return;
       if (!pointer.leftButtonDown()) return;
 
       if (currentlyOver && currentlyOver.includes(this.starzec)) return;
@@ -241,6 +245,7 @@ class GameScene extends Phaser.Scene {
 
     this.utworzPanelBoczny();
     this.utworzPanelPostaci();
+    this.inicjalizujUstawieniaGrafiki();
   }
 
   // =====================================================
@@ -297,11 +302,56 @@ class GameScene extends Phaser.Scene {
       }
     });
 
+    this.scalWarstwyGrafikiMapy(map);
+
     console.log(
       'Utworzono warstwy mapy:',
       this.currentMapKey,
       this.mapLayers.length
     );
+  }
+
+  // Render statycznej mapy w natywnej rozdzielczości, zanim kamera
+  // ją powiększy. Jeden obraz zamiast osobnych quadów kafelków usuwa
+  // szczeliny pojawiające się przy ułamkowym zoomie i przewijaniu.
+  // Oryginalne warstwy Tiled zachowujemy jako dane mapy.
+  scalWarstwyGrafikiMapy(map) {
+    const warstwy = this.mapLayers.filter(warstwa =>
+      warstwa.visible && warstwa.alpha > 0
+    );
+    if (!warstwy.length) return;
+
+    const szerokosc = map.widthInPixels;
+    const wysokosc = map.heightInPixels;
+    if (szerokosc <= 0 || wysokosc <= 0) return;
+
+    const renderer = this.game.renderer;
+    const limit = renderer.gl
+      ? renderer.gl.getParameter(renderer.gl.MAX_TEXTURE_SIZE)
+      : 4096;
+
+    // Większe mapy w przyszłości będą wymagać renderowania w częściach.
+    if (szerokosc > limit || wysokosc > limit) return;
+
+    const tekstura = this.add.renderTexture(0, 0, szerokosc, wysokosc)
+      .setOrigin(0, 0)
+      .setDepth(-1);
+
+    // Dla pełnej mapy rysujemy również kafelki poza bieżącą kamerą.
+    const poprzedniCull = warstwy.map(warstwa => warstwa.skipCull);
+    try {
+      warstwy.forEach(warstwa => warstwa.setSkipCull(true));
+      tekstura.draw(warstwy);
+      tekstura.texture.setFilter(Phaser.Textures.FilterMode.NEAREST);
+      warstwy.forEach(warstwa => warstwa.setVisible(false));
+      this.teksturaMapy = tekstura;
+    } catch (blad) {
+      // Jeśli urządzenie nie może utworzyć tekstury, nie ukrywamy mapy.
+      tekstura.destroy();
+      console.warn('Nie udało się połączyć grafiki mapy:', blad);
+    } finally {
+      warstwy.forEach((warstwa, i) => warstwa.setSkipCull(poprzedniCull[i]));
+    }
   }
 
   // =====================================================
@@ -633,6 +683,11 @@ class GameScene extends Phaser.Scene {
       this.drzwiPrzejscia = null;
     }
 
+    if (this.teksturaMapy) {
+      this.teksturaMapy.destroy();
+      this.teksturaMapy = null;
+    }
+
     if (this.mapLayers) {
       this.mapLayers.forEach(layer => {
         if (layer) layer.destroy();
@@ -840,6 +895,13 @@ class GameScene extends Phaser.Scene {
   update(time, delta) {
     const k = this.keys;
 
+    if (this.ustawieniaOtwarte) {
+      this.player.setVelocity(0, 0);
+      this.player.anims.stop();
+      if (Phaser.Input.Keyboard.JustDown(k.ESC)) this.zamknijUstawieniaGrafiki();
+      return;
+    }
+
     if (this.journalOpen) {
       this.player.setVelocity(0, 0);
       this.player.anims.stop();
@@ -937,7 +999,8 @@ Object.assign(
   UI,
   QuestManager,
   QuestJournal,
-  CharacterPanel
+  CharacterPanel,
+  GraphicsSettings
 );
 
 export default GameScene;

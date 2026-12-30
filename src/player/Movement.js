@@ -73,6 +73,8 @@ const Movement = {
   zatrzymajRuch() {
     this.path = [];
     this.pathIndex = 0;
+    this.przygotowanaTrasa = null;
+    this.poczatekTrasy = null;
 
     this.lastPathDistance = null;
     this.trackedPathIndex = -1;
@@ -93,66 +95,117 @@ const Movement = {
   // AUTOMATYCZNE CHODZENIE
   // ==================================================
 
-  wykonajRuchMyszka() {
-    if (!this.path || this.pathIndex >= this.path.length) {
-      this.player.setVelocity(0, 0);
-      this.player.anims.stop();
+  // Budujemy bezpieczne odcinki osiowe; łączymy sąsiednie punkty
+  // położone na jednej prostej. Nie ścinamy zakrętów w A*.
+  przygotujTraseMyszka() {
+    if (this.przygotowanaTrasa === this.path) return true;
+    const poczatek = { x: this.player.x, y: this.player.y };
+    const wynik = [];
+    let poprzedni = poczatek;
 
-      // Dotarliśmy do celu podejścia do NPC
-      if (this.oczekujeNaNPC && this.celInterakcjiNPC) {
-        const npc = this.celInterakcjiNPC;
+    for (let i = this.pathIndex; i < this.path.length; i++) {
+      const cel = this.path[i];
+      const odcinki = this.znajdzOdcinekOsiowy(
+        poprzedni.x, poprzedni.y, cel.x, cel.y,
+        i === this.pathIndex ? 0 : null
+      );
+      if (odcinki === null) return false;
 
-        this.oczekujeNaNPC = false;
-        this.celInterakcjiNPC = null;
-
-        this.usunZnacznikCelu(true);
-
-        const dystans = Phaser.Math.Distance.Between(
-          this.player.x,
-          this.player.y,
-          npc.x,
-          npc.y
-        );
-
-        if (dystans <= 90) {
-          this.otworzMenuPrzyNPC(npc);
+      for (const p of odcinki) {
+        const ostatni = wynik.at(-1);
+        const przedostatni = wynik.length > 1 ? wynik.at(-2) : poczatek;
+        if (ostatni) {
+          const ax = ostatni.x - przedostatni.x;
+          const ay = ostatni.y - przedostatni.y;
+          const bx = p.x - ostatni.x;
+          const by = p.y - ostatni.y;
+          if ((ax === 0 && bx === 0 && ay * by > 0) ||
+              (ay === 0 && by === 0 && ax * bx > 0)) {
+            wynik[wynik.length - 1] = p;
+          } else {
+            wynik.push(p);
+          }
         } else {
-          console.log('Nie udało się podejść wystarczająco blisko NPC.');
+          wynik.push(p);
         }
       }
+      poprzedni = cel;
+    }
 
+    this.path = wynik;
+    this.pathIndex = 0;
+    this.przygotowanaTrasa = wynik;
+    this.poczatekTrasy = poczatek;
+    return true;
+  },
+
+  zakonczTraseMyszka() {
+    const npc = this.oczekujeNaNPC ? this.celInterakcjiNPC : null;
+    this.zatrzymajRuch();
+
+    if (npc && Phaser.Math.Distance.Between(
+      this.player.x, this.player.y, npc.x, npc.y
+    ) <= 90) {
+      this.otworzMenuPrzyNPC(npc);
+    }
+  },
+
+  wykonajRuchMyszka() {
+    if (!this.path?.length) return;
+    if (!this.przygotujTraseMyszka()) {
+      this.zatrzymajRuch();
       return;
     }
 
-    const cel = this.path[this.pathIndex];
+    const gracz = this.player;
 
-    const dx = cel.x - this.player.x;
-    const dy = cel.y - this.player.y;
+    // W każdej klatce tylko jedna składowa prędkości może być niezerowa.
+    while (this.pathIndex < this.path.length) {
+      const cel = this.path[this.pathIndex];
+      const start = this.pathIndex === 0
+        ? this.poczatekTrasy : this.path[this.pathIndex - 1];
+      const poziomo = start.y === cel.y;
+      const dx = cel.x - gracz.x;
+      const dy = cel.y - gracz.y;
+      const pozostalo = poziomo ? dx : dy;
+      const prostopadle = poziomo ? dy : dx;
 
-    const dystans = Math.sqrt(dx * dx + dy * dy);
-
-    if (dystans < 5) {
-      this.pathIndex++;
-
-      if (this.pathIndex >= this.path.length) {
-        this.zatrzymajRuch();
+      // Fizyczna kolizja mogła przesunąć ciało poza linię. Nie teleportujemy
+      // go przez przeszkodę; w takiej sytuacji zachowuje się jak dotychczas.
+      if (Math.abs(prostopadle) > 0.1) {
+        this.przygotowanaTrasa = null;
+        if (!this.przygotujTraseMyszka()) {
+          this.zatrzymajRuch();
+          return;
+        }
+        continue;
       }
 
+      if (Math.abs(pozostalo) < 5) {
+        // Domykamy maksymalnie ostatnie 5 px odcinka, tylko jeśli
+        // pełna droga do punktu jest wolna dla rzeczywistego body.
+        if (this.czyOdcinekWolny(gracz.x, gracz.y, cel.x, cel.y, 0)) {
+          gracz.body.reset(cel.x, cel.y);
+          this.pathIndex++;
+          continue;
+        }
+        this.zatrzymajRuch();
+        return;
+      }
+
+      // Prędkość bazowa pozostaje 180; bez skosu i bez nadbiegania
+      // punktu przy wolniejszym odświeżaniu ekranu.
+      const sekundy = Math.max(1 / 60, (this.game?.loop?.delta || 1000 / 60) / 1000);
+      const predkosc = Math.min(180, Math.abs(pozostalo) / sekundy);
+      const znak = Math.sign(pozostalo);
+      gracz.setVelocity(poziomo ? znak * predkosc : 0, poziomo ? 0 : znak * predkosc);
+      gracz.anims.play(poziomo
+        ? (znak > 0 ? 'right' : 'left')
+        : (znak > 0 ? 'down' : 'up'), true);
       return;
     }
 
-    const predkosc = 180;
-
-    const vx = (dx / dystans) * predkosc;
-    const vy = (dy / dystans) * predkosc;
-
-    this.player.setVelocity(vx, vy);
-
-    if (Math.abs(dx) > Math.abs(dy)) {
-      this.player.anims.play(dx > 0 ? 'right' : 'left', true);
-    } else {
-      this.player.anims.play(dy > 0 ? 'down' : 'up', true);
-    }
+    this.zakonczTraseMyszka();
   },
 
   // ==================================================

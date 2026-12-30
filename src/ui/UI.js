@@ -16,8 +16,8 @@ const UI = {
     const szerokosc = 140;
     const wysokosc = 42;
 
-    const menuX = Phaser.Math.Clamp(x, 5, 800 - szerokosc - 5);
-    const menuY = Phaser.Math.Clamp(y, 5, 600 - wysokosc - 5);
+    const menuX = x; // Pozycja ograniczona w pozycjaNPCNaInterfejsie().
+    const menuY = y;
 
     const tlo = this.add.rectangle(
       menuX, menuY, szerokosc, wysokosc, 0x222222, 0.97
@@ -27,7 +27,7 @@ const UI = {
     tlo.setStrokeStyle(2, 0xc6a45c);
     tlo.setScrollFactor(0);
     tlo.setDepth(12000);
-    this.ignorujKamerePanelu(tlo);
+    this.przeniesNaInterfejs(tlo);
 
     tlo.setInteractive(
       new Phaser.Geom.Rectangle(0, 0, szerokosc, wysokosc),
@@ -41,7 +41,7 @@ const UI = {
 
     napis.setScrollFactor(0);
     napis.setDepth(12001);
-    this.ignorujKamerePanelu(napis);
+    this.przeniesNaInterfejs(napis);
 
     tlo.on('pointerover', () => {
       tlo.setFillStyle(0x444444, 0.98);
@@ -140,7 +140,7 @@ const UI = {
 
     imie.setScrollFactor(0);
     imie.setDepth(13001);
-    this.ignorujKamerePanelu(imie);
+    this.przeniesNaInterfejs(imie, 240);
 
     const tekst = this.add.text(55, 431, wezel.tekst, {
       fontFamily: 'Georgia, serif',
@@ -152,7 +152,7 @@ const UI = {
 
     tekst.setScrollFactor(0);
     tekst.setDepth(13001);
-    this.ignorujKamerePanelu(tekst);
+    this.przeniesNaInterfejs(tekst, 240);
 
     this.dialogNPC.push(imie, tekst);
 
@@ -199,7 +199,7 @@ const UI = {
     tlo.setStrokeStyle(2, 0xc6a45c);
     tlo.setScrollFactor(0);
     tlo.setDepth(13000);
-    this.ignorujKamerePanelu(tlo);
+    this.przeniesNaInterfejs(tlo, 240);
 
     this.dialogNPC.push(tlo);
 
@@ -209,7 +209,7 @@ const UI = {
 
     ozdobnaLinia.setScrollFactor(0);
     ozdobnaLinia.setDepth(13001);
-    this.ignorujKamerePanelu(ozdobnaLinia);
+    this.przeniesNaInterfejs(ozdobnaLinia, 240);
 
     this.dialogNPC.push(ozdobnaLinia);
   },
@@ -225,7 +225,7 @@ const UI = {
     tlo.setStrokeStyle(1, 0x80613a);
     tlo.setScrollFactor(0);
     tlo.setDepth(13002);
-    this.ignorujKamerePanelu(tlo);
+    this.przeniesNaInterfejs(tlo, 240);
 
     tlo.setInteractive(
       new Phaser.Geom.Rectangle(0, 0, szerokosc, wysokosc),
@@ -240,7 +240,7 @@ const UI = {
 
     tekst.setScrollFactor(0);
     tekst.setDepth(13003);
-    this.ignorujKamerePanelu(tekst);
+    this.przeniesNaInterfejs(tekst, 240);
 
     tlo.on('pointerover', () => {
       tlo.setFillStyle(0x665033, 1);
@@ -273,7 +273,7 @@ const UI = {
 
     tekst.setScrollFactor(0);
     tekst.setDepth(13001);
-    this.ignorujKamerePanelu(tekst);
+    this.przeniesNaInterfejs(tekst, 240);
 
     this.dialogNPC.push(tekst);
 

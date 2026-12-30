@@ -111,7 +111,7 @@ const QuestJournal = {
 
   pokazDziennikZadan() {
 
-    if (this.dialogOpen || this.menuNPC || this.journalOpen) return;
+    if (this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
 
     this.journalOpen = true;
     this.zatrzymajRuch();
@@ -400,9 +400,7 @@ const QuestJournal = {
 
     this.dziennikElementy.push(element);
 
-    if (this.kameraPanelu) {
-      this.kameraPanelu.ignore(element);
-    }
+    this.przeniesNaInterfejs(element);
   },
 
   usunElementyZakladek() {
@@ -433,7 +431,8 @@ const QuestJournal = {
       tlo.setFillStyle(0xa07a53);
     });
 
-    tlo.on('pointerdown', () => {
+    tlo.on('pointerdown', (pointer, x, y, event) => {
+      event.stopPropagation();
       this.zamknijDziennikZadan();
     });
 

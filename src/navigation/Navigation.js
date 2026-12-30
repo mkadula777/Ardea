@@ -118,6 +118,27 @@ const Navigation = {
     return true;
   },
 
+  // Połączenie dwóch pozycji wyłącznie ruchem poziomym/pionowym.
+  // Próbujemy obu możliwych zakrętów, zawsze testując pełne odcinki.
+  znajdzOdcinekOsiowy(x1, y1, x2, y2, margines = null) {
+    if (x1 === x2 && y1 === y2) return [];
+    if (x1 === x2 || y1 === y2) {
+      return this.czyOdcinekWolny(x1, y1, x2, y2, margines)
+        ? [{ x: x2, y: y2 }] : null;
+    }
+
+    const zakrety = [{ x: x2, y: y1 }, { x: x1, y: y2 }];
+    if (Math.abs(y2 - y1) > Math.abs(x2 - x1)) zakrety.reverse();
+
+    for (const p of zakrety) {
+      if (this.czyOdcinekWolny(x1, y1, p.x, p.y, margines) &&
+          this.czyOdcinekWolny(p.x, p.y, x2, y2, margines)) {
+        return [p, { x: x2, y: y2 }];
+      }
+    }
+    return null;
+  },
+
   // WŁĄCZANIE LUB WYŁĄCZANIE POTWORA
   zmienStanPotwora(potwor, aktywny) {
     if (!potwor || !potwor.obiekt) return;
@@ -231,7 +252,7 @@ const Navigation = {
       // na startowym odcinku obowiązuje rzeczywista kolizja bez zapasu 3 px.
       if (
         this.czyPoleWolne(pole.cx, pole.cy) &&
-        this.czyOdcinekWolny(px, py, pole.cx, pole.cy, 0)
+        this.znajdzOdcinekOsiowy(px, py, pole.cx, pole.cy, 0) !== null
       ) {
         return { x: pole.x, y: pole.y };
       }
@@ -243,37 +264,80 @@ const Navigation = {
   ustawCel(x, y) {
     this.zatrzymajRuch();
 
-    const celX = Math.floor(x / this.gridCellSize);
-    const celY = Math.floor(y / this.gridCellSize);
+    // Kliknięcie wskazuje kafelek mapy 32 x 32, a nie pojedynczy piksel.
+    // Siatka A* 8 x 8 nadal służy wyłącznie omijaniu przeszkód.
+    const kafel = 32;
+    const mapa = this.mapaNawigacji || this.currentMap;
+    const maxX = mapa ? mapa.widthInPixels : this.gridWidth * this.gridCellSize;
+    const maxY = mapa ? mapa.heightInPixels : this.gridHeight * this.gridCellSize;
+    const kolumna = Phaser.Math.Clamp(Math.floor(x / kafel), 0, Math.ceil(maxX / kafel) - 1);
+    const wiersz = Phaser.Math.Clamp(Math.floor(y / kafel), 0, Math.ceil(maxY / kafel) - 1);
+    const srodekX = Phaser.Math.Clamp(kolumna * kafel + kafel / 2, 16, maxX - 16);
+    const srodekY = Phaser.Math.Clamp(wiersz * kafel + kafel / 2, 24, maxY - 24);
 
-    const start = this.znajdzPoleStartowe();
-    const cel = this.znajdzNajblizszeWolnePole(celX, celY);
+    const px = this.player.x;
+    const py = this.player.y;
+    // Jeśli kliknięto ten sam kafelek, nie wymuszamy centrowania.
+    if (Math.floor(px / kafel) === kolumna && Math.floor(py / kafel) === wiersz) return;
 
-    console.log('START NAWIGACJI:', start, 'CEL:', cel);
+    // W tej samej kolumnie/wierszu nie zmieniamy prostopadłej współrzędnej.
+    // Dzięki temu pionowe kliknięcie nie powoduje najpierw mini-kroku w bok.
+    const celX = Math.floor(px / kafel) === kolumna ? px : srodekX;
+    const celY = Math.floor(py / kafel) === wiersz ? py : srodekY;
+    const prosta = this.znajdzOdcinekOsiowy(px, py, celX, celY);
 
-    if (!start || !cel) {
-      console.log('Nie znaleziono dostępnego pola startowego lub celu.');
-      return;
+    if (prosta && prosta.length > 0) {
+      this.path = prosta;
+    } else {
+      const gx = Math.floor(srodekX / this.gridCellSize);
+      const gy = Math.floor(srodekY / this.gridCellSize);
+      const start = this.znajdzPoleStartowe();
+
+      // Najpierw szukamy wolnych pól wewnątrz klikniętego kafelka.
+      const kandydaci = [];
+      for (let j = Math.floor(wiersz * kafel / this.gridCellSize);
+           j < Math.ceil((wiersz + 1) * kafel / this.gridCellSize) && j < this.gridHeight; j++) {
+        for (let i = Math.floor(kolumna * kafel / this.gridCellSize);
+             i < Math.ceil((kolumna + 1) * kafel / this.gridCellSize) && i < this.gridWidth; i++) {
+          if (!this.navigationGrid[j]?.[i]) continue;
+          const cx = (i + 0.5) * this.gridCellSize;
+          const cy = (j + 0.5) * this.gridCellSize;
+          if (cx < 16 || cx > maxX - 16 || cy < 24 || cy > maxY - 24) continue;
+          kandydaci.push({ x: i, y: j, d: (cx - srodekX) ** 2 + (cy - srodekY) ** 2 });
+        }
+      }
+      kandydaci.sort((a, b) => a.d - b.d);
+      if (!kandydaci.length) {
+        const najblizszy = this.znajdzNajblizszeWolnePole(gx, gy);
+        if (najblizszy) kandydaci.push(najblizszy);
+      }
+
+      if (!start) return;
+      let trasa = null;
+      for (const cel of kandydaci) {
+        trasa = this.znajdzTrase(start, cel);
+        if (trasa?.length) break;
+      }
+      if (!trasa?.length) {
+        console.log('Nie można dotrzeć do wskazanego kafelka.');
+        return;
+      }
+      this.path = trasa.map(punkt => ({
+        x: (punkt.x + 0.5) * this.gridCellSize,
+        y: (punkt.y + 0.5) * this.gridCellSize
+      }));
+      // Jeśli środek kafelka jest osiągalny, domykamy trasę właśnie tam.
+      const ostatni = this.path[this.path.length - 1];
+      const domkniecie = this.znajdzOdcinekOsiowy(ostatni.x, ostatni.y, srodekX, srodekY);
+      if (domkniecie) this.path.push(...domkniecie);
     }
-
-    const trasa = this.znajdzTrase(start, cel);
-
-    if (!trasa || trasa.length === 0) {
-      console.log('Nie można dotrzeć do celu.');
-      return;
-    }
-
-    this.path = trasa.map(punkt => ({
-      x: punkt.x * this.gridCellSize + this.gridCellSize / 2,
-      y: punkt.y * this.gridCellSize + this.gridCellSize / 2
-    }));
 
     this.pathIndex = 0;
     this.lastPathDistance = null;
     this.trackedPathIndex = -1;
     this.noProgressTime = 0;
 
-    this.pokazZnacznikCelu(x, y);
+    this.pokazZnacznikCelu(srodekX, srodekY);
 
     console.log('Wyznaczono trasę. Liczba punktów:', this.path.length);
   },
