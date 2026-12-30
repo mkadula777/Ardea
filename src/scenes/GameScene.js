@@ -7,6 +7,9 @@ import NPC from '../npc/NPC.js';
 import UI from '../ui/UI.js';
 import CharacterPanel from '../ui/CharacterPanel.js';
 import GraphicsSettings from '../ui/GraphicsSettings.js';
+import ChatPanel from '../ui/ChatPanel.js';
+import MonsterData from '../monsters/MonsterData.js';
+import CombatManager from '../combat/CombatManager.js';
 
 import QuestManager from '../quests/QuestManager.js';
 import QuestJournal from '../quests/QuestJournal.js';
@@ -32,6 +35,10 @@ class GameScene extends Phaser.Scene {
     this.obstacleRects = [];
 
     this.potwory = [];
+    this.combat = null;
+    this.combatPanel = null;
+    this.celPotwora = null;
+    this.odpoczynekDo = null;
     this.mapaNawigacji = null;
     this.celMarker = null;
     this.lastPathDistance = null;
@@ -98,7 +105,7 @@ class GameScene extends Phaser.Scene {
     );
 
     this.cameras.main.setBackgroundColor('#39734a');
-    this.cameras.main.setViewport(200, 0, 880, 600);
+    this.cameras.main.setViewport(280, 0, 800, 720);
 
     const map = this.make.tilemap({ key: 'mapa001' });
 
@@ -144,7 +151,10 @@ class GameScene extends Phaser.Scene {
       'Starzec Jan'
     );
 
-    this.wilk = this.physics.add.sprite(650, 400, 'wilk');
+    // Każdy potwór posiada własną instancję statystyk i zasobów.
+    const daneWilka = MonsterData.createMonster('wilk');
+
+    this.wilk = this.physics.add.sprite(650, 400, daneWilka.texture);
 
     // Nowa grafika wilka 64 × 48 px – bez rozciągania do kwadratu.
     this.wilk.setDisplaySize(64, 48);
@@ -154,15 +164,22 @@ class GameScene extends Phaser.Scene {
     this.wilk.body.setSize(42, 14);
     this.wilk.body.setOffset(11, 32);
 
-    this.potwory.push({
-      obiekt: this.wilk,
-      aktywny: true
+    // Zachowujemy pola używane przez nawigację oraz dodajemy dane do walki.
+    daneWilka.obiekt = this.wilk;
+    daneWilka.aktywny = true;
+    this.potwory.push(daneWilka);
+    this.wilk.setInteractive({ useHandCursor: true });
+
+    console.log('Potwór wczytany z bazy:', daneWilka.name, {
+      level: daneWilka.level,
+      hp: daneWilka.resources.hp.current,
+      stats: daneWilka.baseStats
     });
 
     this.nazwaWilka = this.add.text(
       this.wilk.x,
       this.wilk.y - 26,
-      'Wilk (1 lvl)',
+      `${daneWilka.name} (${daneWilka.level} lvl)`,
       {
         fontFamily: 'Georgia, serif',
         fontSize: '11px',
@@ -198,8 +215,9 @@ class GameScene extends Phaser.Scene {
     this.starzec.setInteractive({ useHandCursor: true });
 
     this.starzec.on('pointerdown', () => {
-      if (this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
+      if (this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
 
+      this.celPotwora = null;
       this.sterowanieReczne = false;
       this.podejdzDoNPC(this.starzec);
     });
@@ -207,16 +225,21 @@ class GameScene extends Phaser.Scene {
     this.znajdzPrzejscieMapy1(map);
     this.utworzDrzwiPrzejscia();
 
-    // Kliknięcie służy wyłącznie do wyznaczania celu ruchu.
-    // Nie ma tutaj żadnego teleportowania ani sprawdzania drzwi.
+    // Kliknięcie potwora rozpoczyna podejście; pozostałe kliknięcia służą do ruchu.
     this.input.on('pointerdown', (pointer, currentlyOver) => {
-      if (this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
+      if (this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
       const kamera = this.cameras.main;
       if (pointer.x < kamera.x || pointer.x >= kamera.x + kamera.width ||
           pointer.y < kamera.y || pointer.y >= kamera.y + kamera.height) return;
       if (!pointer.leftButtonDown()) return;
 
       if (currentlyOver && currentlyOver.includes(this.starzec)) return;
+      if (currentlyOver && currentlyOver.includes(this.wilk)) {
+        const potwor = this.potwory.find(p => p.obiekt === this.wilk);
+        this.podejdzDoPotwora(potwor);
+        return;
+      }
+      this.celPotwora = null;
 
       const punkt = this.cameras.main.getWorldPoint(
         pointer.x,
@@ -246,6 +269,7 @@ class GameScene extends Phaser.Scene {
     this.utworzPanelBoczny();
     this.utworzPanelPostaci();
     this.inicjalizujUstawieniaGrafiki();
+    this.chatPanel = new ChatPanel(this);
   }
 
   // =====================================================
@@ -560,7 +584,7 @@ class GameScene extends Phaser.Scene {
       this.player,
       this.przejscieStrefa,
       () => {
-        if (this.transitionInProgress) return;
+        if (this.transitionInProgress || this.combatPanel) return;
 
         this.transitionInProgress = true;
 
@@ -736,17 +760,10 @@ class GameScene extends Phaser.Scene {
 
     this.ustawWidocznoscEtykietyNPC(this.starzec, false);
 
-    // Ukrywamy wilka.
-    this.wilk.setVisible(false);
-
-    if (this.wilk.body) {
-      this.wilk.body.enable = false;
-    }
-
-    this.nazwaWilka.setVisible(false);
-    this.ramkaWilka.setVisible(false);
-
+    // Ukrywamy wilka, ale zachowujemy stan jego HP i respawnu.
+    this.celPotwora = null;
     this.currentMapKey = 'mapa002';
+    this.aktualizujWidocznoscWilka();
 
     const map = this.make.tilemap({
       key: 'mapa002'
@@ -829,17 +846,10 @@ class GameScene extends Phaser.Scene {
     this.ustawWidocznoscEtykietyNPC(this.starzec, true);
     this.aktualizujEtykieteNPC(this.starzec);
 
-    // Przywracamy wilka.
-    this.wilk.setVisible(true);
-    this.wilk.setActive(true);
-
-    if (this.wilk.body) {
-      this.wilk.body.enable = true;
-      this.wilk.body.reset(650, 400);
-    }
-
-    this.nazwaWilka.setVisible(true);
-    this.ramkaWilka.setVisible(true);
+    // Przywracamy tylko żywego wilka; powrót nie skraca respawnu.
+    this.celPotwora = null;
+    this.aktualizujWidocznoscWilka();
+    if (this.wilk.body.enable) this.wilk.body.reset(650, 400);
 
     this.rysujRamkeWilka();
 
@@ -893,7 +903,13 @@ class GameScene extends Phaser.Scene {
   // =====================================================
 
   update(time, delta) {
+    this.aktualizujRespawnPotworow();
+    if (this.aktualizujWalke()) return;
+    if (this.chatTyping) return;
     const k = this.keys;
+    if (this.dialogOpen || this.journalOpen || this.ustawieniaOtwarte || this.menuNPC) {
+      this.celPotwora = null;
+    }
 
     if (this.ustawieniaOtwarte) {
       this.player.setVelocity(0, 0);
@@ -948,6 +964,7 @@ class GameScene extends Phaser.Scene {
     }
 
     if (dx !== 0 || dy !== 0) {
+      this.celPotwora = null;
       if (!this.sterowanieReczne) {
         this.zatrzymajRuch();
         this.sterowanieReczne = true;
@@ -981,6 +998,7 @@ class GameScene extends Phaser.Scene {
     }
 
     this.ograniczPozycjeGracza();
+    this.sprawdzPodejscieDoPotwora();
 
     this.player.setDepth(this.player.y + 48);
 
@@ -1000,7 +1018,8 @@ Object.assign(
   QuestManager,
   QuestJournal,
   CharacterPanel,
-  GraphicsSettings
+  GraphicsSettings,
+  CombatManager
 );
 
 export default GameScene;

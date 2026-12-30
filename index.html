@@ -2,10 +2,19 @@
 <html lang="pl">
 <head>
     <meta charset="UTF-8">
-    <title> Ardea – Nasz świat</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ardea – Nasz świat</title>
+    <style>
+      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #211a12; }
+      #game { width: 100%; height: 100%; overflow: hidden; background: #211a12; box-sizing: border-box; padding: max(10px, min(1.2vw, 2.2vh)); }
+      #game-surface { position: relative; width: 100%; height: 100%; }
+      #game canvas:focus { outline: none; }
+      #game:fullscreen { width: 100vw; height: 100vh; }
+      #game canvas { display: block; image-rendering: pixelated; }
+    </style>
 </head>
 <body>
-    <div id="game"></div>
+    <div id="game"><div id="game-surface"></div></div>
     <script type="module" src="/src/main.js"></script>
 </body>
 </html>

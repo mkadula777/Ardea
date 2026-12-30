@@ -5,16 +5,18 @@ import GameScene from './scenes/GameScene.js';
 const config = {
   type: Phaser.AUTO,
   width: 1280,
-  height: 600,
+  height: 720,
+  parent: 'game-surface',
   backgroundColor: '#211a12',
   pixelArt: true,
   roundPixels: true,
 
   scale: {
     mode: Phaser.Scale.FIT,
+    fullscreenTarget: 'game',
     autoCenter: Phaser.Scale.CENTER_BOTH,
     width: 1280,
-    height: 600
+    height: 720
   },
 
   physics: {
@@ -29,27 +31,7 @@ const config = {
 
 const game = new Phaser.Game(config);
 
-// CIEMNA, GRUBA RAMKA OKNA GRY
+// Ramka znajduje się wokół canvasu, a nie na jego zawartości.
 game.events.once(Phaser.Core.Events.READY, () => {
-  const canvas = game.canvas;
-
-  canvas.style.setProperty('image-rendering', 'pixelated', 'important');
-
-  canvas.style.setProperty(
-    'outline',
-    '13px solid #49301f',
-    'important'
-  );
-
-  canvas.style.setProperty(
-    'outline-offset',
-    '-13px',
-    'important'
-  );
-
-  canvas.style.setProperty(
-    'box-shadow',
-    'inset 0 0 0 3px #765638, inset 0 0 0 6px #49301f',
-    'important'
-  );
+  game.canvas.style.imageRendering = 'pixelated';
 });

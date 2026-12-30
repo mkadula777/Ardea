@@ -3,8 +3,9 @@ import Phaser from 'phaser';
 const STORAGE_KEY = 'ardea.grafika.v1';
 const DEFAULTS = { mapa: 100, interfejs: 100 };
 const WIDTH = 1280;
-const HEIGHT = 600;
-const PANEL = 200;
+const HEIGHT = 720;
+const LEFT_PANEL = 280;
+const RIGHT_PANEL = 200;
 
 function procent(value, min, max, fallback) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
@@ -59,32 +60,34 @@ const GraphicsSettings = {
     return element;
   },
 
-  przeniesNaInterfejs(element, przesuniecieX = 0) {
+  przeniesNaInterfejs(element, przesuniecieX = 0, przesuniecieY = 0) {
     element.x += przesuniecieX;
+    element.y += przesuniecieY;
     element.setScrollFactor(0);
     return this.przeniesDoKamery(element, this.kameraInterfejsu);
   },
 
   zastosujUstawieniaGrafiki() {
     const skala = this.ustawieniaGrafiki.interfejs / 100;
-    const szerokosc = Math.round(PANEL * skala);
+    const lewy = Math.round(LEFT_PANEL * skala);
+    const prawy = Math.round(RIGHT_PANEL * skala);
     const wysokosc = Math.round(HEIGHT * skala);
     const gora = Math.round((HEIGHT - wysokosc) / 2);
 
-    // Panele mają własne współrzędne projektowe 200 x 600.
+    // Panele mają własne współrzędne projektowe 280/200 x 720.
     this.kameraPostaci
       .setOrigin(0, 0)
-      .setViewport(0, gora, szerokosc, wysokosc)
+      .setViewport(0, gora, lewy, wysokosc)
       .setScroll(0, 0)
       .setZoom(skala);
     this.kameraPanelu
       .setOrigin(0, 0)
-      .setViewport(WIDTH - szerokosc, gora, szerokosc, wysokosc)
-      .setScroll(WIDTH - PANEL, 0)
+      .setViewport(WIDTH - prawy, gora, prawy, wysokosc)
+      .setScroll(WIDTH - RIGHT_PANEL, 0)
       .setZoom(skala);
 
     const swiat = this.cameras.main;
-    swiat.setViewport(szerokosc, 0, WIDTH - 2 * szerokosc, HEIGHT);
+    swiat.setViewport(lewy, 0, WIDTH - lewy - prawy, HEIGHT);
     swiat.setZoom(this.ustawieniaGrafiki.mapa / 100);
     swiat.setRoundPixels(true);
     if (this.currentMap) {
@@ -94,8 +97,9 @@ const GraphicsSettings = {
 
     this.kameraInterfejsu.setZoom(skala);
     // Zoom kamery UI odbywa się wokół środka ekranu.
+    this.chatPanel?.sync();
     this.titleText.setPosition(
-      WIDTH / 2 + (szerokosc + 12 - WIDTH / 2) / skala,
+      WIDTH / 2 + (lewy + 12 - WIDTH / 2) / skala,
       HEIGHT / 2 + (12 - HEIGHT / 2) / skala
     );
   },
@@ -117,10 +121,10 @@ const GraphicsSettings = {
   },
 
   dodajPrzyciskUstawien() {
-    const tlo = this.add.rectangle(1180, 485, 164, 44, 0x8c6948)
+    const tlo = this.add.rectangle(1180, 374, 164, 44, 0x8c6948)
       .setStrokeStyle(2, 0xe6c58e).setDepth(11003)
       .setInteractive({ useHandCursor: true });
-    const napis = this.add.text(1180, 485, 'USTAWIENIA', {
+    const napis = this.add.text(1180, 374, 'USTAWIENIA', {
       fontFamily: 'Georgia, serif', fontSize: '15px',
       color: '#fff5d6', fontStyle: 'bold'
     }).setOrigin(0.5).setDepth(11004);
@@ -137,7 +141,7 @@ const GraphicsSettings = {
   },
 
   pokazUstawieniaGrafiki() {
-    if (this.ustawieniaOtwarte || this.dialogOpen || this.menuNPC || this.journalOpen) return;
+    if (this.combatPanel || this.ustawieniaOtwarte || this.dialogOpen || this.menuNPC || this.journalOpen) return;
     this.ustawieniaOtwarte = true;
     this.zatrzymajRuch();
     this.sterowanieReczne = false;
@@ -145,7 +149,7 @@ const GraphicsSettings = {
 
     const dodaj = (element, depth = 16000) => {
       this.elementyUstawien.push(element);
-      return this.przeniesNaInterfejs(element.setDepth(depth));
+      return this.przeniesNaInterfejs(element.setDepth(depth), 0, 60);
     };
     const tekst = (x, y, value, size = 16, depth = 16003) => dodaj(
       this.add.text(x, y, value, {
@@ -167,11 +171,11 @@ const GraphicsSettings = {
     };
 
     // Duża przesłona blokuje wszystkie kliknięcia również przy UI 75%.
-    const przeslona = dodaj(this.add.rectangle(640, 300, 1800, 900, 0x000000, 0.65)
+    const przeslona = dodaj(this.add.rectangle(640, 300, 1800, 1100, 0x000000, 0.65)
       .setInteractive(), 16000);
     przeslona.on('pointerdown', (pointer, x, y, event) => event.stopPropagation());
 
-    dodaj(this.add.rectangle(640, 300, 480, 368, 0x79583c)
+    dodaj(this.add.rectangle(640, 320, 480, 408, 0x79583c)
       .setStrokeStyle(3, 0xc5a477), 16001);
     tekst(640, 141, 'USTAWIENIA GRAFIKI', 22);
     dodaj(this.add.rectangle(640, 164, 420, 2, 0xc5a477), 16002);
@@ -194,6 +198,9 @@ const GraphicsSettings = {
     this.statusUstawien = tekst(640, 378, 'Zmiany zapisywane w tej przeglądarce.', 13);
     przycisk(555, 432, 150, 'Domyślne', () => this.zmienUstawieniaGrafiki(100, 100));
     przycisk(725, 432, 150, 'Zamknij', () => this.zamknijUstawieniaGrafiki());
+    przycisk(640, 477, 320, 'Pełny ekran / okno', () => {
+      this.scale.toggleFullscreen();
+    });
   },
 
   zamknijUstawieniaGrafiki() {

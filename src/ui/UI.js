@@ -107,7 +107,7 @@ const UI = {
       },
 
       jan4: {
-        osoba: 'Wędrowiec',
+        osoba: this.postacGracza?.nickname || 'Evan Lestrange',
         kolor: '#a9d6ff',
         tekst: 'W takim razie ruszam!',
         odpowiedzi: [
@@ -140,7 +140,7 @@ const UI = {
 
     imie.setScrollFactor(0);
     imie.setDepth(13001);
-    this.przeniesNaInterfejs(imie, 240);
+    this.przeniesNaInterfejs(imie, 280, 120);
 
     const tekst = this.add.text(55, 431, wezel.tekst, {
       fontFamily: 'Georgia, serif',
@@ -152,7 +152,7 @@ const UI = {
 
     tekst.setScrollFactor(0);
     tekst.setDepth(13001);
-    this.przeniesNaInterfejs(tekst, 240);
+    this.przeniesNaInterfejs(tekst, 280, 120);
 
     this.dialogNPC.push(imie, tekst);
 
@@ -199,7 +199,7 @@ const UI = {
     tlo.setStrokeStyle(2, 0xc6a45c);
     tlo.setScrollFactor(0);
     tlo.setDepth(13000);
-    this.przeniesNaInterfejs(tlo, 240);
+    this.przeniesNaInterfejs(tlo, 280, 120);
 
     this.dialogNPC.push(tlo);
 
@@ -209,7 +209,7 @@ const UI = {
 
     ozdobnaLinia.setScrollFactor(0);
     ozdobnaLinia.setDepth(13001);
-    this.przeniesNaInterfejs(ozdobnaLinia, 240);
+    this.przeniesNaInterfejs(ozdobnaLinia, 280, 120);
 
     this.dialogNPC.push(ozdobnaLinia);
   },
@@ -225,7 +225,7 @@ const UI = {
     tlo.setStrokeStyle(1, 0x80613a);
     tlo.setScrollFactor(0);
     tlo.setDepth(13002);
-    this.przeniesNaInterfejs(tlo, 240);
+    this.przeniesNaInterfejs(tlo, 280, 120);
 
     tlo.setInteractive(
       new Phaser.Geom.Rectangle(0, 0, szerokosc, wysokosc),
@@ -240,7 +240,7 @@ const UI = {
 
     tekst.setScrollFactor(0);
     tekst.setDepth(13003);
-    this.przeniesNaInterfejs(tekst, 240);
+    this.przeniesNaInterfejs(tekst, 280, 120);
 
     tlo.on('pointerover', () => {
       tlo.setFillStyle(0x665033, 1);
@@ -273,7 +273,7 @@ const UI = {
 
     tekst.setScrollFactor(0);
     tekst.setDepth(13001);
-    this.przeniesNaInterfejs(tekst, 240);
+    this.przeniesNaInterfejs(tekst, 280, 120);
 
     this.dialogNPC.push(tekst);
 

@@ -7,12 +7,12 @@ const QuestJournal = {
 
     this.panelElementy = [];
 
-    this.kameraPanelu = this.cameras.add(1080, 0, 200, 600);
+    this.kameraPanelu = this.cameras.add(1080, 0, 200, 720);
     this.kameraPanelu.setScroll(1080, 0);
     this.kameraPanelu.ignore(this.children.list);
 
     const tlo = this.add.rectangle(
-      1180, 300, 196, 596, 0x765638, 1
+      1180, 360, 196, 716, 0x765638, 1
     );
     tlo.setStrokeStyle(5, 0xc5a477);
     tlo.setDepth(11000);
@@ -41,21 +41,10 @@ const QuestJournal = {
     linia.setDepth(11002);
     this.dodajElementPanelu(linia);
 
-    this.dodajKafelekPanelu('ZADANIA', 125, true);
-    this.dodajKafelekPanelu('ZNAJOMI', 185, false);
-    this.dodajKafelekPanelu('EKWIPUNEK', 245, false);
-    this.dodajKafelekPanelu('POSTAĆ', 305, false);
-    this.dodajKafelekPanelu('UMIEJĘTNOŚCI', 365, false);
-    this.dodajKafelekPanelu('GILDIA', 425, false);
-
-    const stopka = this.add.text(1180, 560, 'ŚWIAT ARDEI', {
-      fontFamily: 'Georgia, serif',
-      fontSize: '12px',
-      color: '#e5cda9'
-    });
-    stopka.setOrigin(0.5);
-    stopka.setDepth(11002);
-    this.dodajElementPanelu(stopka);
+    this.dodajKafelekPanelu('ZADANIA', 115, true);
+    this.dodajKafelekPanelu('ZNAJOMI', 180, false);
+    this.dodajKafelekPanelu('UMIEJĘTNOŚCI', 245, false);
+    this.dodajKafelekPanelu('KLAN', 310, false);
 
     this.cameras.main.ignore(this.panelElementy);
   },
@@ -111,7 +100,7 @@ const QuestJournal = {
 
   pokazDziennikZadan() {
 
-    if (this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
+    if (this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
 
     this.journalOpen = true;
     this.zatrzymajRuch();
@@ -120,7 +109,7 @@ const QuestJournal = {
     this.dziennikElementy = [];
 
     const przyciemnienie = this.add.rectangle(
-      640, 300, 870, 590, 0x000000, 0.72
+      640, 300, 800, 720, 0x000000, 0.72
     );
     this.dodajElementDziennika(przyciemnienie, 14000);
 
@@ -400,7 +389,7 @@ const QuestJournal = {
 
     this.dziennikElementy.push(element);
 
-    this.przeniesNaInterfejs(element);
+    this.przeniesNaInterfejs(element, 40, 60);
   },
 
   usunElementyZakladek() {
