@@ -66,10 +66,8 @@ class GameScene extends Phaser.Scene {
       frameHeight: 48
     });
 
-    this.load.spritesheet('starzec', '/npc/starzec.png', {
-      frameWidth: 32,
-      frameHeight: 32
-    });
+    // Nieruchomy NPC – pojedyncza grafika 32 × 48 px.
+    this.load.image('starzec', '/npc/starzec.png');
 
     this.load.image('wilk', '/assets/monsters/wilk.png');
 
@@ -140,17 +138,19 @@ class GameScene extends Phaser.Scene {
       500,
       300,
       'starzec',
-      1,
+      undefined,
       'Starzec Jan'
     );
 
     this.wilk = this.physics.add.sprite(650, 400, 'wilk');
 
-    this.wilk.setDisplaySize(72, 72);
+    // Nowa grafika wilka 64 × 48 px – bez rozciągania do kwadratu.
+    this.wilk.setDisplaySize(64, 48);
     this.wilk.body.setImmovable(true);
     this.wilk.body.setAllowGravity(false);
-    this.wilk.body.setSize(68, 34);
-    this.wilk.body.setOffset(34, 102);
+    // Kolizja pod tułowiem i przy łapach, w obrębie nowej tekstury.
+    this.wilk.body.setSize(42, 14);
+    this.wilk.body.setOffset(11, 32);
 
     this.potwory.push({
       obiekt: this.wilk,
@@ -159,7 +159,7 @@ class GameScene extends Phaser.Scene {
 
     this.nazwaWilka = this.add.text(
       this.wilk.x,
-      this.wilk.y - 52,
+      this.wilk.y - 26,
       'Wilk (1 lvl)',
       {
         fontFamily: 'Georgia, serif',
@@ -824,7 +824,8 @@ class GameScene extends Phaser.Scene {
     this.ramkaWilka.lineStyle(1, 0xc6a45c, 0.95);
 
     const x = this.wilk.x - this.nazwaWilka.width / 2 - 4;
-    const y = this.wilk.y - 52 - this.nazwaWilka.height - 2;
+    this.nazwaWilka.setPosition(this.wilk.x, this.wilk.y - 26);
+    const y = this.nazwaWilka.y - this.nazwaWilka.height - 2;
     const width = this.nazwaWilka.width + 8;
     const height = this.nazwaWilka.height + 4;
 

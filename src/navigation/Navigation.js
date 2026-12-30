@@ -28,7 +28,7 @@ const Navigation = {
   },
 
   // SPRAWDZANIE KOLIZJI W DANYM PUNKCIE
-  czyPoleWolne(x, y) {
+  czyPoleWolne(x, y, marginesWymuszony = null) {
     const playerBody = this.player.body;
 
     const offsetX = playerBody.x - this.player.x;
@@ -42,7 +42,7 @@ const Navigation = {
     // KOLIZJE MAPY
     if (this.obstacleRects) {
       for (const obiekt of this.obstacleRects) {
-        const margines = 3;
+        const margines = marginesWymuszony ?? 3;
 
         const nachodzi =
           playerRight > obiekt.x - margines &&
@@ -57,7 +57,7 @@ const Navigation = {
     // KOLIZJE NPC
     if (this.starzec && this.starzec.body && this.starzec.body.enable) {
       const body = this.starzec.body;
-      const margines = 3;
+      const margines = marginesWymuszony ?? 3;
 
       const nachodzi =
         playerRight > body.x - margines &&
@@ -79,7 +79,7 @@ const Navigation = {
 
         if (!body.enable) continue;
 
-        const margines = 0;
+        const margines = marginesWymuszony ?? 0;
 
         const nachodzi =
           playerRight > body.x - margines &&
@@ -95,12 +95,14 @@ const Navigation = {
   },
 
   // SPRAWDZANIE CAŁEGO ODCINKA DROGI
-  czyOdcinekWolny(x1, y1, x2, y2) {
+  czyOdcinekWolny(x1, y1, x2, y2, marginesWymuszony = null) {
     const dystans = Phaser.Math.Distance.Between(
       x1, y1, x2, y2
     );
 
-    const kroki = Math.max(1, Math.ceil(dystans / 4));
+    // Przy opuszczaniu miejsca styku z przeszkodą sprawdzamy trasę co 1 px.
+    const krok = marginesWymuszony === null ? 4 : 1;
+    const kroki = Math.max(1, Math.ceil(dystans / krok));
 
     for (let i = 0; i <= kroki; i++) {
       const t = i / kroki;
@@ -108,7 +110,7 @@ const Navigation = {
       const x = Phaser.Math.Linear(x1, x2, t);
       const y = Phaser.Math.Linear(y1, y2, t);
 
-      if (!this.czyPoleWolne(x, y)) {
+      if (!this.czyPoleWolne(x, y, marginesWymuszony)) {
         return false;
       }
     }
@@ -197,16 +199,54 @@ const Navigation = {
     return null;
   },
 
+  // Początek trasy musi być osiągalny z bieżącej pozycji gracza.
+  // Tylko ten pierwszy odcinek nie wymaga dodatkowego marginesu A*.
+  znajdzPoleStartowe() {
+    const px = this.player.x;
+    const py = this.player.y;
+    const rozmiar = this.gridCellSize;
+    const gx = Math.floor(px / rozmiar);
+    const gy = Math.floor(py / rozmiar);
+    const kandydaci = [];
+
+    // Wystarcza lokalne otoczenie: 8 pól × 8 px = 64 px.
+    for (let y = Math.max(0, gy - 8); y <= Math.min(this.gridHeight - 1, gy + 8); y++) {
+      for (let x = Math.max(0, gx - 8); x <= Math.min(this.gridWidth - 1, gx + 8); x++) {
+        if (!this.navigationGrid[y][x]) continue;
+
+        const cx = x * rozmiar + rozmiar / 2;
+        const cy = y * rozmiar + rozmiar / 2;
+
+        kandydaci.push({
+          x, y, cx, cy,
+          odleglosc: (cx - px) ** 2 + (cy - py) ** 2
+        });
+      }
+    }
+
+    kandydaci.sort((a, b) => a.odleglosc - b.odleglosc);
+
+    for (const pole of kandydaci) {
+      // Nie pozwalamy przejść przez ścianę/NPC/potwora:
+      // na startowym odcinku obowiązuje rzeczywista kolizja bez zapasu 3 px.
+      if (
+        this.czyPoleWolne(pole.cx, pole.cy) &&
+        this.czyOdcinekWolny(px, py, pole.cx, pole.cy, 0)
+      ) {
+        return { x: pole.x, y: pole.y };
+      }
+    }
+
+    return null;
+  },
+
   ustawCel(x, y) {
     this.zatrzymajRuch();
-
-    const startX = Math.floor(this.player.x / this.gridCellSize);
-    const startY = Math.floor(this.player.y / this.gridCellSize);
 
     const celX = Math.floor(x / this.gridCellSize);
     const celY = Math.floor(y / this.gridCellSize);
 
-    const start = this.znajdzNajblizszeWolnePole(startX, startY);
+    const start = this.znajdzPoleStartowe();
     const cel = this.znajdzNajblizszeWolnePole(celX, celY);
 
     console.log('START NAWIGACJI:', start, 'CEL:', cel);

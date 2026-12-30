@@ -2,18 +2,19 @@
 import Phaser from 'phaser';
 
 const NPC = {
-  dodajNPC(x, y, tekstura, klatka = 1, imie = 'NPC') {
+  dodajNPC(x, y, tekstura, klatka = undefined, imie = 'NPC') {
     const npc = this.physics.add.sprite(x, y, tekstura, klatka);
 
-    npc.setScale(1.3);
+    npc.setScale(1);
     npc.body.setImmovable(true);
     npc.body.setAllowGravity(false);
     npc.body.setSize(16, 8);
-    npc.body.setOffset(8, 24);
+    // Kolizja przy stopach niezależnie od wysokości grafiki.
+    npc.body.setOffset((npc.width - 16) / 2, npc.height - 10);
 
     this.physics.add.collider(this.player, npc);
 
-    const nazwa = this.add.text(x, y - 25, imie, {
+    const nazwa = this.add.text(x, y - npc.displayHeight / 2 - 5, imie, {
       fontFamily: 'Georgia, serif',
       fontSize: '10px',
       color: '#f4dfae',
@@ -39,10 +40,11 @@ const NPC = {
     const nazwa = npc.nazwaEtykieta;
     const ramka = npc.ramkaEtykiety;
 
-    nazwa.setPosition(npc.x, npc.y - 25);
+    const goraNPC = npc.y - npc.displayHeight / 2 - 5;
+    nazwa.setPosition(npc.x, goraNPC);
 
     const x = npc.x - nazwa.width / 2 - 4;
-    const y = npc.y - 25 - nazwa.height - 2;
+    const y = goraNPC - nazwa.height - 2;
     const width = nazwa.width + 8;
     const height = nazwa.height + 4;
 
@@ -85,10 +87,7 @@ const NPC = {
       return;
     }
 
-    const startX = Math.floor(this.player.x / this.gridCellSize);
-    const startY = Math.floor(this.player.y / this.gridCellSize);
-
-    const start = this.znajdzNajblizszeWolnePole(startX, startY);
+    const start = this.znajdzPoleStartowe();
 
     if (!start) {
       console.log('Nie znaleziono drogi do NPC.');
