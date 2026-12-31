@@ -7,10 +7,13 @@
     "dev": "vite",
     "build": "vite build",
     "simulate": "node scripts/simulate.js",
-    "test:combat": "node --test tests/combat.test.js"
+    "test:combat": "node --test tests/combat.test.js",
+    "server:mp": "node server/index.js",
+    "test:multiplayer": "node --test tests/multiplayer.test.js"
   },
   "dependencies": {
-    "phaser": "^3.90.0"
+    "phaser": "^3.90.0",
+    "ws": "^8.18.3"
   },
   "devDependencies": {
     "vite": "^7.0.0"

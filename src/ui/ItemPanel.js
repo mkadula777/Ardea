@@ -92,7 +92,7 @@ export default class ItemPanel{
     stop(b);t.button=b;this.targets.push(t);this.layer.append(b);
   }
   canShow(){const s=this.scene;return !s.skillPanelOpen&&!s.worldMapOpen&&!s.dialogOpen&&!s.ustawieniaOtwarte&&!s.journalOpen&&!s.menuNPC;}
-  canAct(){return this.canShow()&&!this.scene.combatPanel&&!this.scene.chatTyping&&this.scene.postacGracza.resources.hp.current>0;}
+  canAct(){return !this.scene.multiplayerMode&&this.canShow()&&!this.scene.combatPanel&&!this.scene.chatTyping&&this.scene.postacGracza.resources.hp.current>0;}
   focusGame(){const c=this.scene.game.canvas;c.tabIndex=-1;c.focus({preventScroll:true});}
   stopMovement(){
     const s=this.scene;
@@ -235,7 +235,7 @@ export default class ItemPanel{
     this.menu.append(node('div','font-weight:600;max-width:170px;padding:4px 5px;color:var(--ardea-text);',d.name));
     const action=t.kind==='equipment'?'Zdejmij':d.heal?'Użyj':'Załóż';
     const b=menuButton(action,()=>{
-      if(!this.canAct()){this.cancelInteraction();this.status({ok:false,message:'Przedmioty można zmieniać i używać poza walką.'});return;}
+      if(!this.canAct()){this.cancelInteraction();this.status({ok:false,message:this.scene.multiplayerMode?'W teście online ekwipunek jest tylko do podglądu.':'Przedmioty można zmieniać i używać poza walką.'});return;}
       this.apply(t.kind==='equipment'?this.model.unequip(t.key):this.model.activate(t.page,t.index));
       this.closeMenu();this.focusGame();
     });
@@ -255,7 +255,7 @@ export default class ItemPanel{
     if(this.scene.chatTyping)this.scene.chatPanel?.releaseTyping();
     if(!this.entry(t)){this.focusGame();return;}
     this.hideTooltip();
-    if(!this.canAct()){this.status({ok:false,message:'Przedmioty można zmieniać i używać poza walką.'});return;}
+    if(!this.canAct()){this.status({ok:false,message:this.scene.multiplayerMode?'W teście online ekwipunek jest tylko do podglądu.':'Przedmioty można zmieniać i używać poza walką.'});return;}
     this.stopMovement();
     this.drag={target:t,id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
     t.button.setPointerCapture?.(e.pointerId);

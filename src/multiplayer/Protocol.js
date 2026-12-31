@@ -1,0 +1,27 @@
+// Wspólny kontrakt wiadomości. Klient przesyła intencje, nigdy własny stan.
+export const PROTOCOL_VERSION=1;
+export const SOCKET_PATH='/ardea-ws';
+export const TICK_MS=50;
+export const PLAYER_SPEED=180;
+export const INPUT_TIMEOUT_MS=400;
+export const MAP_KEY='mapa001';
+export const DIRECTIONS=Object.freeze({
+  up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]
+});
+export const isDirection=v=>typeof v==='string'&&Object.hasOwn(DIRECTIONS,v);
+export function parseCommand(raw){
+  let x;
+  try{x=JSON.parse(raw);}catch{return null;}
+  if(!x||typeof x!=='object'||Array.isArray(x))return null;
+  switch(x.type){
+    case 'move':return isDirection(x.direction)?{type:'move',direction:x.direction}:null;
+    case 'go':return Number.isFinite(x.x)&&Number.isFinite(x.y)&&Math.abs(x.x)<=1e6&&Math.abs(x.y)<=1e6?{type:'go',x:x.x,y:x.y}:null;
+    case 'stop':return {type:'stop'};
+    case 'chat':{
+      if(typeof x.body!=='string'||x.body.length>200||!['Ogólny','Lokalny'].includes(x.channel))return null;
+      const body=x.body.trim();
+      return body?{type:'chat',body,channel:x.channel}:null;
+    }
+    default:return null;
+  }
+}

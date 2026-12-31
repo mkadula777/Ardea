@@ -1,8 +1,7 @@
 import Phaser from 'phaser';
 import { Theme, LAYOUT } from './Theme.js';
-import PlayerStats, { PROFESSIONS } from '../player/PlayerStats.js';
+import PlayerStats from '../player/PlayerStats.js';
 import { mapInfo } from '../world/MapCatalog.js';
-import InventorySystem from '../items/InventorySystem.js';
 import { itemDefinition, RARITIES } from '../items/ItemCatalog.js';
 
 const CharacterPanel = {
@@ -29,18 +28,6 @@ const CharacterPanel = {
 
     const h=this.scale?.gameSize?.height??LAYOUT.height;
     this.tloPaneluPostaci=dodaj(this.add.rectangle(180, h/2, 356, h-4, 0x765638).setStrokeStyle(1, 0xb9956c));
-    // Tymczasowy wybór profesji przez adres URL, bez zmieniania istniejącego UI.
-    const requested = new URLSearchParams(window.location.search).get('profesja');
-    const profession = Object.hasOwn(PROFESSIONS, requested) ? requested : 'wojownik';
-    this.postacGracza = PlayerStats.createCharacter('Evan Lestrange', profession);
-    // Tylko lokalny dev Vite: łatwy test drzewka bez ręcznego expienia.
-    const lvl = Number(new URLSearchParams(window.location.search).get('testLvl'));
-    this.skillTestLevel = import.meta.env.DEV && Number.isInteger(lvl) && lvl>=15 && lvl<=200 ? lvl : null;
-    if(this.skillTestLevel){
-      PlayerStats.addExperience(this.postacGracza,50*(lvl-1)*lvl);
-      PlayerStats.restoreResources(this.postacGracza);
-    }
-
     // Kolejność jak w V3.1: nick i profesja, EXP, następnie HP, przed EQ.
     dodaj(this.add.rectangle(180, 18, 336, 26, 0x49301f).setStrokeStyle(1, 0xc5a477));
     this.tekstNickuPostaci = this.dodajTekstPostaci(180, 18, this.postacGracza.nickname + ' (' + this.postacGracza.level + ')', 22, '#ffdf94', true, dodaj);
@@ -73,7 +60,6 @@ const CharacterPanel = {
       [115, 256, '✦', 'Błogosławieństwo', 'blessing']
     ].forEach(([x, y, symbol, nazwa, key]) => this.dodajSlotPostaci(x, y+przesuniecie, symbol, nazwa, dodaj, key));
 
-    this.inventorySystem = new InventorySystem(this.postacGracza,{starter:true});
     this.ekwipunekStrony = this.inventorySystem.pages;
     this.aktywnaStronaEkwipunku = 0;
     this.polaEkwipunku = [];

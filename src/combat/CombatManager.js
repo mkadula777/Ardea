@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import PlayerStats from '../player/PlayerStats.js';
+import { WOLF_SPAWN } from '../world/WorldEntities.js';
 import CombatPanel from '../ui/CombatPanel.js';
 
 import { GroupFight, TurnFight } from './CombatEngine.js';
@@ -277,7 +278,7 @@ const CombatManager = {
       potwor.aktywny = true;
       this.aktualizujWidocznoscWilka();
       if (this.currentMapKey === 'mapa001') {
-        this.wilk.body.reset(650, 400);
+        this.wilk.body.reset(WOLF_SPAWN.x, WOLF_SPAWN.y);
         this.zbudujSiatkeNawigacji(this.mapaNawigacji);
       }
     }

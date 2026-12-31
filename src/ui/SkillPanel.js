@@ -43,6 +43,7 @@ export default class SkillPanel{
   toggle(){if(this.scene.skillPanelOpen)this.close();else this.open();}
   open(){
     const s=this.scene;
+    if(s.multiplayerMode){s.chatPanel?.addMessage('System','Umiejętności pozostają w trybie lokalnym.','System');return;}
     if(s.combatPanel||s.worldMapOpen||s.inventoryBusy||s.dialogOpen||s.journalOpen||s.ustawieniaOtwarte||s.menuNPC)return;
     s.chatPanel?.releaseTyping();
     s.zatrzymajRuch();s.celPotwora=null;s.oczekujeNaNPC=false;s.sterowanieReczne=false;

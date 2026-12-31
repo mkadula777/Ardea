@@ -23,7 +23,7 @@ export default class ChatPanel {
     this.chat=node('section','ardea-chat');
     this.chat.setAttribute('aria-label','Czat gry');
     this.chat.style.cssText='position:absolute;left:10px;top:380px;width:340px;height:214px;transform-origin:top left;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid var(--ardea-border);border-radius:3px;background:var(--ardea-panel);color:var(--ardea-text);font:12px Arial,sans-serif;pointer-events:auto;';
-    const title=node('div','', 'CZAT');
+    const title=this.title=node('div','', 'CZAT');
     title.style.cssText='text-align:center;font-size:15px;font-weight:600;color:var(--ardea-accent);';
     this.tabs=node('div','');
     this.tabs.style.cssText='display:flex;flex-wrap:wrap;gap:3px;';
@@ -51,7 +51,7 @@ export default class ChatPanel {
     form.append(this.input,send);
     this.chat.append(title,this.tabs,this.messages,form);
     this.root.append(this.mapFrame,this.chat,this.frame);this.game.append(this.root);
-    this.addMessage('System','Czat testowy — bez połączenia z serwerem.','System');
+    this.addMessage('System',scene.multiplayerMode?'Test online: ruch i czat. Walka, zadania i przejścia między mapami są wyłączone.':'Czat testowy — bez połączenia z serwerem.','System');
     form.addEventListener('submit',e=>{e.preventDefault();this.send();});
     this.input.addEventListener('focus',()=>this.setTyping(true));
     this.input.addEventListener('blur',()=>this.setTyping(false));
@@ -113,12 +113,17 @@ export default class ChatPanel {
   send(){
     const body=this.input.value.trim();
     if(body){
-      this.addMessage(this.scene.postacGracza.nickname,body,this.channel);
-      this.input.value='';
+      if(this.scene.multiplayerMode){
+        if(this.scene.onlineScene?.chat(body,this.channel))this.input.value='';
+      }else{
+        this.addMessage(this.scene.postacGracza.nickname,body,this.channel);
+        this.input.value='';
+      }
     }
     this.releaseTyping();
   }
-  // Punkt integracji z przyszłym transportem multiplayer: addMessage(nick, text, channel).
+  setMultiplayerStatus(text){if(this.title&&this.title.textContent!==text)this.title.textContent=text;}
+  // Punkt integracji z transportem multiplayer: addMessage(nick, text, channel).
   addMessage(nick,body,channel='Ogólny'){
     this.history.push({nick,body,channel});
     if(this.history.length>250)this.history.shift();

@@ -17,6 +17,10 @@ import { ITEM_LIST } from '../items/ItemCatalog.js';
 import { attachTilesets } from '../world/MapCatalog.js';
 import MonsterData from '../monsters/MonsterData.js';
 import CombatManager from '../combat/CombatManager.js';
+import { createCharacterState } from '../game/CharacterState.js';
+import { PROFESSIONS } from '../player/PlayerStats.js';
+import OnlineScene from '../multiplayer/OnlineScene.js';
+import {MAP_001_ASSET,PLAYER_SPAWN,JAN_SPAWN,WOLF_SPAWN} from '../world/WorldEntities.js';
 
 import QuestManager from '../quests/QuestManager.js';
 import QuestJournal from '../quests/QuestJournal.js';
@@ -99,7 +103,7 @@ class GameScene extends Phaser.Scene {
 
     this.load.tilemapTiledJSON(
       'mapa001',
-      '/maps/mapa1/mapka001-phaser.json'
+      MAP_001_ASSET
     );
 
     this.load.image('tiles_las', '/maps/mapa1/rpg marker las.png');
@@ -114,6 +118,17 @@ class GameScene extends Phaser.Scene {
   }
 
   create() {
+    const params=new URLSearchParams(window.location.search);
+    this.multiplayerMode=import.meta.env.DEV && params.get('multiplayer')==='1';
+    const requested=params.get('profesja');
+    const profession=Object.hasOwn(PROFESSIONS,requested)?requested:'wojownik';
+    const lvl=Number(params.get('testLvl'));
+    this.skillTestLevel=!this.multiplayerMode&&import.meta.env.DEV&&Number.isInteger(lvl)&&lvl>=15&&lvl<=200?lvl:null;
+    const {character,inventory}=createCharacterState({
+      id:'local-player',nickname:this.multiplayerMode?'Łączenie…':'Evan Lestrange',
+      profession:this.multiplayerMode?'wojownik':profession,starter:!this.multiplayerMode,level:this.skillTestLevel
+    });
+    this.postacGracza=character;this.inventorySystem=inventory;
     this.inicjalizujQuestManager(quests);
     // Wygładzanie dotyczy tekstu, nie tekstur świata.
     for(const key of ['hero','starzec','wilk','tiles_las','tiles_choinki','tiles_miasto',...Object.keys(COMBAT_BACKGROUND_ASSETS)]){
@@ -158,24 +173,25 @@ class GameScene extends Phaser.Scene {
       });
     });
 
-    this.player = this.physics.add.sprite(400, 300, 'hero', 0);
+    this.player = this.physics.add.sprite(PLAYER_SPAWN.x, PLAYER_SPAWN.y, 'hero', 0);
 
     this.player.setCollideWorldBounds(true);
     this.player.body.setSize(20, 16);
     this.player.body.setOffset(6, 32);
 
     this.starzec = this.dodajNPC(
-      500,
-      300,
+      JAN_SPAWN.x,
+      JAN_SPAWN.y,
       'starzec',
       undefined,
       'Starzec Jan'
     );
+    this.starzec.entityId=JAN_SPAWN.id;
 
     // Każdy potwór posiada własną instancję statystyk i zasobów.
     const daneWilka = MonsterData.createMonster('wilk');
 
-    this.wilk = this.physics.add.sprite(650, 400, daneWilka.texture);
+    this.wilk = this.physics.add.sprite(WOLF_SPAWN.x, WOLF_SPAWN.y, daneWilka.texture);
 
     // Nowa grafika wilka 64 × 48 px – bez rozciągania do kwadratu.
     this.wilk.setDisplaySize(64, 48);
@@ -188,6 +204,7 @@ class GameScene extends Phaser.Scene {
     // Zachowujemy pola używane przez nawigację oraz dodajemy dane do walki.
     daneWilka.obiekt = this.wilk;
     daneWilka.mapKey = this.currentMapKey;
+    daneWilka.instanceId = WOLF_SPAWN.id;
     daneWilka.aktywny = true;
     this.potwory.push(daneWilka);
     this.wilk.setInteractive({ useHandCursor: true });
@@ -238,7 +255,7 @@ class GameScene extends Phaser.Scene {
     this.starzec.setInteractive({ useHandCursor: true });
 
     this.starzec.on('pointerdown', () => {
-      if (this.skillPanelOpen || this.inventoryBusy || this.worldMapOpen || this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
+      if (this.multiplayerMode || this.skillPanelOpen || this.inventoryBusy || this.worldMapOpen || this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
 
       this.celPotwora = null;
       this.sterowanieReczne = false;
@@ -255,6 +272,12 @@ class GameScene extends Phaser.Scene {
       if (pointer.x < kamera.x || pointer.x >= kamera.x + kamera.width ||
           pointer.y < kamera.y || pointer.y >= kamera.y + kamera.height) return;
       if (!pointer.leftButtonDown()) return;
+
+      if(this.multiplayerMode){
+        const p=kamera.getWorldPoint(pointer.x,pointer.y);
+        this.onlineScene?.go(p.x,p.y);
+        return;
+      }
 
       if (currentlyOver && currentlyOver.includes(this.starzec)) return;
       if (currentlyOver && currentlyOver.includes(this.wilk)) {
@@ -280,6 +303,7 @@ class GameScene extends Phaser.Scene {
     this.mapPanel = new MapPanel(this,this.chatPanel.root);
     this.itemPanel = new ItemPanel(this,this.chatPanel.root);
     this.skillPanel = new SkillPanel(this,this.chatPanel.root);
+    if(this.multiplayerMode)this.onlineScene=new OnlineScene(this);
     if(this.skillTestLevel && new URLSearchParams(window.location.search).get('testMob')==='1'){
       // Osobny tryb deweloperski: ten sam sprite, więcej HP, zero nagrody EXP.
       daneWilka.name='Wilk testowy';
@@ -583,7 +607,7 @@ class GameScene extends Phaser.Scene {
       this.player,
       this.przejscieStrefa,
       () => {
-        if (this.transitionInProgress || this.combatPanel || this.worldMapOpen || this.inventoryBusy || this.skillPanelOpen) return;
+        if (this.multiplayerMode || this.transitionInProgress || this.combatPanel || this.worldMapOpen || this.inventoryBusy || this.skillPanelOpen) return;
 
         this.transitionInProgress = true;
 
@@ -833,12 +857,12 @@ class GameScene extends Phaser.Scene {
     // Przywracamy NPC.
     this.starzec.setVisible(true);
     this.starzec.setActive(true);
-    this.starzec.setPosition(500, 300);
+    this.starzec.setPosition(JAN_SPAWN.x, JAN_SPAWN.y);
     this.starzec.setInteractive({ useHandCursor: true });
 
     if (this.starzec.body) {
       this.starzec.body.enable = true;
-      this.starzec.body.reset(500, 300);
+      this.starzec.body.reset(JAN_SPAWN.x, JAN_SPAWN.y);
     }
 
     this.ustawWidocznoscEtykietyNPC(this.starzec, true);
@@ -847,7 +871,7 @@ class GameScene extends Phaser.Scene {
     // Przywracamy tylko żywego wilka; powrót nie skraca respawnu.
     this.celPotwora = null;
     this.aktualizujWidocznoscWilka();
-    if (this.wilk.body.enable) this.wilk.body.reset(650, 400);
+    if (this.wilk.body.enable) this.wilk.body.reset(WOLF_SPAWN.x, WOLF_SPAWN.y);
 
     this.rysujRamkeWilka();
 
@@ -901,6 +925,13 @@ class GameScene extends Phaser.Scene {
 
   update(time, delta) {
     this.dopasujRozmiarOkna(time);
+    if(this.multiplayerMode){
+      this.onlineScene?.update(time,delta);
+      this.mapPanel?.update(time);
+      this.odswiezPozycjeNaPanelu();
+      this.itemPanel?.update(time);
+      return;
+    }
     this.aktualizujRespawnPotworow();
     this.mapPanel?.update(time);
     this.odswiezPozycjeNaPanelu();
