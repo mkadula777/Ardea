@@ -33,6 +33,13 @@ const CharacterPanel = {
     const requested = new URLSearchParams(window.location.search).get('profesja');
     const profession = Object.hasOwn(PROFESSIONS, requested) ? requested : 'wojownik';
     this.postacGracza = PlayerStats.createCharacter('Evan Lestrange', profession);
+    // Tylko lokalny dev Vite: łatwy test drzewka bez ręcznego expienia.
+    const lvl = Number(new URLSearchParams(window.location.search).get('testLvl'));
+    this.skillTestLevel = import.meta.env.DEV && Number.isInteger(lvl) && lvl>=15 && lvl<=200 ? lvl : null;
+    if(this.skillTestLevel){
+      PlayerStats.addExperience(this.postacGracza,50*(lvl-1)*lvl);
+      PlayerStats.restoreResources(this.postacGracza);
+    }
 
     // Kolejność jak w V3.1: nick i profesja, EXP, następnie HP, przed EQ.
     dodaj(this.add.rectangle(180, 18, 336, 26, 0x49301f).setStrokeStyle(1, 0xc5a477));
@@ -338,7 +345,7 @@ const CharacterPanel = {
     const items=[
       ['Zadania',()=>this.pokazDziennikZadan()],
       ['Znajomi',null],
-      ['Umiejęt.',null],
+      ['Umiejęt.',()=>this.skillPanel?.toggle()],
       ['Klan',null],
       ['Opcje',()=>this.pokazUstawieniaGrafiki()]
     ];

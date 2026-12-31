@@ -30,7 +30,7 @@ export const STAT_LABELS = Object.freeze({
   magicDamage:'Obrażenia magiczne',attackSpeed:'Szybkość ataku',hp:'Punkty życia',
   mana:'Mana',energy:'Energia',strength:'Siła',dexterity:'Zręczność',
   intelligence:'Inteligencja',dodge:'Unik',criticalChance:'Cios krytyczny',
-  criticalMultiplier:'Moc ciosu krytycznego',block:'Blok',
+  criticalMultiplier:'Moc ciosu krytycznego',block:'Blok',poisonDamage:'Obrażenia od trucizny',
   physicalCriticalChance:'Krytyk fizyczny',magicCriticalChance:'Krytyk magiczny',
   physicalCriticalMultiplier:'Moc krytyka fizycznego',magicCriticalMultiplier:'Moc krytyka magicznego'
 });

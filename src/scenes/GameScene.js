@@ -2,6 +2,7 @@
 import Phaser from 'phaser';
 
 import { LAYOUT, Theme } from '../ui/Theme.js';
+import { COMBAT_BACKGROUND_ASSETS, DEFAULT_COMBAT_BACKGROUNDS } from '../ui/CombatBackgrounds.js';
 import Navigation from '../navigation/Navigation.js';
 import Movement from '../player/Movement.js';
 import NPC from '../npc/NPC.js';
@@ -11,6 +12,7 @@ import GraphicsSettings from '../ui/GraphicsSettings.js';
 import ChatPanel from '../ui/ChatPanel.js';
 import MapPanel from '../ui/MapPanel.js';
 import ItemPanel from '../ui/ItemPanel.js';
+import SkillPanel from '../ui/SkillPanel.js';
 import { ITEM_LIST } from '../items/ItemCatalog.js';
 import { attachTilesets } from '../world/MapCatalog.js';
 import MonsterData from '../monsters/MonsterData.js';
@@ -47,6 +49,7 @@ class GameScene extends Phaser.Scene {
     this.mapPanel = null;
     this.itemPanel = null;
     this.inventoryBusy = false;
+    this.skillPanelOpen = false;
     this.combat = null;
     this.combatPanel = null;
     this.celPotwora = null;
@@ -63,6 +66,7 @@ class GameScene extends Phaser.Scene {
 
     this.currentMap = null;
     this.currentMapKey = 'mapa001';
+    this.combatBackgrounds = {...DEFAULT_COMBAT_BACKGROUNDS};
     this.mapLayers = [];
     this.teksturaMapy = null;
     this.transitionObjects = [];
@@ -82,6 +86,7 @@ class GameScene extends Phaser.Scene {
 
   preload() {
     for(const d of ITEM_LIST)this.load.image(d.texture,d.asset);
+    for(const [key,asset] of Object.entries(COMBAT_BACKGROUND_ASSETS))this.load.image(key,asset);
     this.load.spritesheet('hero', '/assets/charakters/postac.png', {
       frameWidth: 32,
       frameHeight: 48
@@ -111,7 +116,7 @@ class GameScene extends Phaser.Scene {
   create() {
     this.inicjalizujQuestManager(quests);
     // Wygładzanie dotyczy tekstu, nie tekstur świata.
-    for(const key of ['hero','starzec','wilk','tiles_las','tiles_choinki','tiles_miasto']){
+    for(const key of ['hero','starzec','wilk','tiles_las','tiles_choinki','tiles_miasto',...Object.keys(COMBAT_BACKGROUND_ASSETS)]){
       if(this.textures.exists(key))this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
     }
 
@@ -233,7 +238,7 @@ class GameScene extends Phaser.Scene {
     this.starzec.setInteractive({ useHandCursor: true });
 
     this.starzec.on('pointerdown', () => {
-      if (this.inventoryBusy || this.worldMapOpen || this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
+      if (this.skillPanelOpen || this.inventoryBusy || this.worldMapOpen || this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
 
       this.celPotwora = null;
       this.sterowanieReczne = false;
@@ -245,7 +250,7 @@ class GameScene extends Phaser.Scene {
 
     // Kliknięcie potwora rozpoczyna podejście; pozostałe kliknięcia służą do ruchu.
     this.input.on('pointerdown', (pointer, currentlyOver) => {
-      if (this.inventoryBusy || this.worldMapOpen || this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
+      if (this.skillPanelOpen || this.inventoryBusy || this.worldMapOpen || this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
       const kamera = this.cameras.main;
       if (pointer.x < kamera.x || pointer.x >= kamera.x + kamera.width ||
           pointer.y < kamera.y || pointer.y >= kamera.y + kamera.height) return;
@@ -274,6 +279,22 @@ class GameScene extends Phaser.Scene {
     this.chatPanel = new ChatPanel(this);
     this.mapPanel = new MapPanel(this,this.chatPanel.root);
     this.itemPanel = new ItemPanel(this,this.chatPanel.root);
+    this.skillPanel = new SkillPanel(this,this.chatPanel.root);
+    if(this.skillTestLevel && new URLSearchParams(window.location.search).get('testMob')==='1'){
+      // Osobny tryb deweloperski: ten sam sprite, więcej HP, zero nagrody EXP.
+      daneWilka.name='Wilk testowy';
+      daneWilka.level=this.skillTestLevel;
+      daneWilka.baseStats.hp=100+22*this.skillTestLevel;
+      daneWilka.baseStats.physicalDamage=10+this.skillTestLevel;
+      daneWilka.baseStats.physicalDamageMin=Math.floor(daneWilka.baseStats.physicalDamage*.8);
+      daneWilka.baseStats.physicalDamageMax=Math.ceil(daneWilka.baseStats.physicalDamage*1.2);
+      daneWilka.baseStats.armor=3*this.skillTestLevel;
+      daneWilka.baseStats.magicResistance=2*this.skillTestLevel;
+      daneWilka.resources.hp={current:daneWilka.baseStats.hp,max:daneWilka.baseStats.hp};
+      daneWilka.experience=0;
+      this.nazwaWilka.setText(daneWilka.name+' ('+daneWilka.level+' lvl)');
+      this.rysujRamkeWilka();
+    }
   }
 
   // =====================================================
@@ -562,7 +583,7 @@ class GameScene extends Phaser.Scene {
       this.player,
       this.przejscieStrefa,
       () => {
-        if (this.transitionInProgress || this.combatPanel || this.worldMapOpen || this.inventoryBusy) return;
+        if (this.transitionInProgress || this.combatPanel || this.worldMapOpen || this.inventoryBusy || this.skillPanelOpen) return;
 
         this.transitionInProgress = true;
 
@@ -885,7 +906,7 @@ class GameScene extends Phaser.Scene {
     this.odswiezPozycjeNaPanelu();
     this.itemPanel?.update(time);
     if (this.aktualizujWalke()) return;
-    if (this.worldMapOpen || this.inventoryBusy) {
+    if (this.worldMapOpen || this.inventoryBusy || this.skillPanelOpen) {
       this.player.setVelocity(0,0);
       this.player.anims.stop();
       return;

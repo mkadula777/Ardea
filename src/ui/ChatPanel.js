@@ -58,7 +58,7 @@ export default class ChatPanel {
     ['pointerdown','pointerup','mousedown','mouseup','click','wheel'].forEach(name=>
       this.chat.addEventListener(name,e=>e.stopPropagation()));
     this.keyHandler=e=>{
-      if(e.isComposing)return;
+      if(e.isComposing||scene.skillPanelOpen)return;
       if(document.activeElement===this.input){
         if(e.type==='keydown' && e.key==='Escape'){e.preventDefault();this.releaseTyping();}
         if(e.type==='keydown' && e.key==='Enter'){e.preventDefault();if(!e.repeat)this.send();}

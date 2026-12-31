@@ -111,7 +111,7 @@ export default class MapPanel {
       if(target)this.focusMap(target.key);
     });
     this.keyHandler=e=>{
-      if(e.isComposing||e.repeat||e.ctrlKey||e.altKey||e.metaKey||scene.chatTyping)return;
+      if(e.isComposing||e.repeat||e.ctrlKey||e.altKey||e.metaKey||(scene.chatTyping||scene.skillPanelOpen))return;
       const tag=e.target?.tagName;
       if(['INPUT','TEXTAREA'].includes(tag))return;
       if(e.key==='Escape'&&scene.worldMapOpen){
@@ -129,7 +129,7 @@ export default class MapPanel {
   }
   canShowMap(){
     const s=this.scene;
-    return !s.combatPanel&&!s.dialogOpen&&!s.journalOpen&&!s.ustawieniaOtwarte&&!s.menuNPC;
+    return !s.skillPanelOpen&&!s.combatPanel&&!s.dialogOpen&&!s.journalOpen&&!s.ustawieniaOtwarte&&!s.menuNPC;
   }
   applyCollapsed(){
     this.toggleMini.textContent=this.collapsed?'Minimapa +':'Minimapa −';
@@ -262,7 +262,7 @@ export default class MapPanel {
     this.caption.textContent='Aktualna lokacja: '+this.info.name+'  •  Kółko myszy: zoom  •  Przeciągnij: przesuwanie';
   }
   openWorld(){
-    if(!this.canShowMap()||this.scene.worldMapOpen||this.scene.chatTyping)return;
+    if(!this.canShowMap()||this.scene.worldMapOpen||(this.scene.chatTyping||this.scene.skillPanelOpen))return;
     const s=this.scene;
     s.zatrzymajRuch();s.celPotwora=null;s.sterowanieReczne=false;
     s.player?.setVelocity(0,0);s.player?.anims.stop();s.input.keyboard?.resetKeys();

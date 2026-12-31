@@ -1,6 +1,7 @@
 import PlayerStats, { PROFESSIONS } from '../src/player/PlayerStats.js';
 import InventorySystem from '../src/items/InventorySystem.js';
 import { TurnFight } from '../src/combat/CombatEngine.js';
+import {learnSkill, remainingPoints, skillsFor} from '../src/skills/SkillSystem.js';
 
 const args = Object.fromEntries(process.argv.slice(2).map(arg => {
   const match = /^--([a-z]+)(?:=(.*))?$/.exec(arg);
@@ -8,12 +9,12 @@ const args = Object.fromEntries(process.argv.slice(2).map(arg => {
   return [match[1], match[2] ?? true];
 }));
 if (args.help) {
-  console.log('npm run simulate -- --a=wojownik --b=mag --level=50 --fights=10000 --seed=42 [--starter]');
+  console.log('npm run simulate -- --a=wojownik --b=mag --level=50 --fights=10000 --seed=42 [--starter] [--skills]');
   console.log('Bez --a i --b: wszystkie pary łącznie z lustrzanymi.');
   process.exit(0);
 }
 for (const key of Object.keys(args)) {
-  if (!['a','b','level','fights','seed','starter'].includes(key)) throw new Error('Nieznana opcja: '+key);
+  if (!['a','b','level','fights','seed','starter','skills'].includes(key)) throw new Error('Nieznana opcja: '+key);
 }
 function int(key, defaultValue, min, max) {
   const value = Number(args[key] ?? defaultValue);
@@ -60,6 +61,19 @@ function make(id) {
       if (!equip?.ok) throw new Error('Nie udało się założyć '+item);
     }
   }
+  if(args.skills){
+    // Wstępny build testowy, rzeczywiście wydaje tylko dostępne punkty.
+    // Priorytet: atak główny, pozostałe ataki, odnowa i pasywne.
+    const active=skillsFor(id).filter(s=>s.group==='active').map(s=>s.id);
+    const passive=skillsFor(id).filter(s=>s.group==='passive').map(s=>s.id);
+    const plan=[active[0],active[1],active[0],active[2], 'recover','vitality',
+      active[0],active[1],'reflex',active[2],'recover',...passive];
+    while(remainingPoints(c)>0){
+      let learned=0;
+      for(const skill of plan)if(learnSkill(c,skill))learned++;
+      if(!learned)break;
+    }
+  }
   PlayerStats.restoreResources(c);
   return c;
 }
@@ -67,12 +81,16 @@ function duelPair(a, b) {
   // Tworzenie postaci tylko raz, by nie powtarzać niepotrzebnych obliczeń EQ.
   const one = make(a), two = make(b);
   const random = seededRandom(seed);
-  let wins = 0, losses = 0, unresolved = 0, duration = 0, long = 0, hpWinner = 0;
+  let wins = 0, losses = 0, unresolved = 0, duration = 0, long = 0, hpWinner = 0, skillA=0, skillB=0;
   for (let i=0; i<fights; i++) {
     PlayerStats.restoreResources(one);
     PlayerStats.restoreResources(two);
     const fight = new TurnFight(one, two, random, { log: false });
-    while (!fight.result && fight.turns < 200) fight.attack(fight.turn);
+    while (!fight.result && fight.turns < 200) {
+      if(args.skills) fight.autoAttack(fight.turn);
+      else fight.attack(fight.turn);
+    }
+    skillA+=fight.skillUses.player;skillB+=fight.skillUses.monster;
     if (fight.result === 'win') wins++;
     else if (fight.result === 'loss') losses++;
     else unresolved++;
@@ -88,11 +106,13 @@ function duelPair(a, b) {
     A: PROFESSIONS[a].name, B: PROFESSIONS[b].name, 'Wygrane A': pct(wins),
     'Wygrane B': pct(losses), 'Śr. ruchów łącznie': (duration/fights).toFixed(1),
     '>10 ruchów': pct(long), 'HP zwycięzcy': wins+losses ? (hpWinner/(wins+losses)).toFixed(1)+'%' : '—',
+    ...(args.skills?{'Umki A / walkę':(skillA/fights).toFixed(2),'Umki B / walkę':(skillB/fights).toFixed(2)}:{}),
     'Limit 200': unresolved
   };
 }
 const pairs = args.a ? [[args.a,args.b]] : ids.flatMap((a,i)=>ids.slice(i).map(b=>[a,b]));
-console.log('ARDEA – test mechaniki pojedynku (bez umiejętności, bez docelowego EQ)');
+console.log('ARDEA – test mechaniki pojedynku ('+(args.skills?'z umiejętnościami':'bez umiejętności')+', bez docelowego EQ)');
+if(args.skills)console.log('Automat: robocze buildy, rzeczywiste koszty, efekty i pasywki.');
 console.log(`Poziom: ${level}; ${fights} walk na parę; seed: ${seed}; EQ: ${args.starter?'testowe startowe':'brak'}`);
 console.log('Ruch = pojedyncza akcja jednej postaci, wliczając podejście. To NIE jest pełny balans gry.');
 console.table(pairs.map(([a,b])=>duelPair(a,b)));

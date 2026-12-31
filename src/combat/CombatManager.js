@@ -2,7 +2,10 @@ import Phaser from 'phaser';
 import PlayerStats from '../player/PlayerStats.js';
 import CombatPanel from '../ui/CombatPanel.js';
 
-import { TurnFight } from './CombatEngine.js';
+import { GroupFight, TurnFight } from './CombatEngine.js';
+import { createTestEnemies, createTestAllies, testGroupSize, testAlliesSize } from './TestGroup.js';
+import { turnWindow, selectionWindow, addSelection } from './TurnClock.js';
+import { runAutoBatch } from './AutoFight.js';
 export { TurnFight } from './CombatEngine.js';
 
 // Integracja silnika walki z aktualną sceną mapy.
@@ -47,39 +50,138 @@ const CombatManager = {
     this.zatrzymajRuch();
     this.celPotwora = null;
     this.sterowanieReczne = false;
-    this.combat = new TurnFight(this.postacGracza, potwor);
+    const params=new URLSearchParams(window.location.search);
+    const groupSize=testGroupSize(params,this.skillTestLevel);
+    if(groupSize){
+      const meleeOnly=params.get('testMelee')==='1';
+      const options={meleeOnly};
+      this.combat=new GroupFight([this.postacGracza,...createTestAllies(this.skillTestLevel,testAlliesSize(params,groupSize),options)],
+        createTestEnemies(this.skillTestLevel,groupSize,options));
+      this.combat.testGroup=true;
+      // Tryb stresowy tylko dla dewelopera: podgląd pełnej areny po podejściu.
+      if(meleeOnly&&params.get('testAdvanced')==='1'){
+        for(const id of this.combat.tieOrder)if(this.combat.mode(id).range==='melee')this.combat.approaches[id]=1;
+      }
+    }else this.combat=new TurnFight(this.postacGracza,potwor);
+    this.combatWorldMonster=potwor;
     this.combatStepAt = this.time.now;
+    this.combatWindow=turnWindow(this.combatStepAt);
+    this.combatSelection=null;
     this.combatReward = 0;
+    this.autoPaintAt = 0;
+    this.autoResume = null;
     this.combatPanel = new CombatPanel(this);
     this.combatPanel.renderFight(this.combat, this.combatReward);
   },
 
-  atakGracza() {
-    if (!this.combat || this.combat.auto || this.combat.turn !== 'player' ||
-        this.time.now < this.combatStepAt) return;
-    this.wykonajTureWalki('player');
+  atakGracza(skillId=null){
+    const fight=this.combat,now=this.time.now;
+    if(!fight||fight.auto||fight.turn!=='player'||now<this.combatStepAt||this.combatSelection||
+      now>=this.combatWindow.deadline||fight.isStunned('player'))return;
+    if(!skillId){this.wykonajTureWalki('player');return;}
+    if(!fight.canUseSkill('player',skillId))return;
+    const plan=fight.targetPlan('player',skillId);
+    if(plan.select){
+      this.combatSelection=selectionWindow(now,this.combatWindow,plan,skillId);
+      this.combatPanel.renderFight(fight,this.combatReward);
+    }else this.wykonajTureWalki('player',skillId,false,fight.fillTargets(plan));
+  },
+
+  wybierzCelUmiejetnosci(id){
+    const selection=this.combatSelection;
+    if(!selection||this.time.now>=selection.deadline)return false;
+    if(!addSelection(selection,id))return false;
+    if(selection.selected.length===selection.plan.required)this.zatwierdzCeleUmiejetnosci();
+    else this.combatPanel.renderFight(this.combat,this.combatReward);
+    return true;
+  },
+
+  zatwierdzCeleUmiejetnosci(){
+    const selection=this.combatSelection,fight=this.combat;
+    if(!selection||!fight)return;
+    this.combatSelection=null;
+    const targets=fight.fillTargets(selection.plan,selection.selected);
+    if(!this.wykonajTureWalki('player',selection.skillId,false,targets))
+      this.wykonajTureWalki('player');
   },
 
   przelaczAutomatWalki() {
-    if (!this.combat || this.combat.result) return;
-    this.combat.auto = !this.combat.auto;
-    this.combatPanel.renderFight(this.combat, this.combatReward);
+    const fight=this.combat;
+    if (!fight || fight.result || this.combatSelection) return;
+    const now=this.time.now;
+    if(!fight.auto){
+      // Zapamiętujemy ręczny zegar, by samym szybkim WŁ./WYŁ. nie
+      // przedłużyć tej samej tury, jeżeli automat jeszcze nic nie zrobił.
+      this.autoResume={turns:fight.turns,stepAt:this.combatStepAt,window:this.combatWindow};
+      fight.auto=true;
+      this.combatStepAt=now;
+      this.autoPaintAt=now+200;
+    }else{
+      fight.auto=false;
+      const previous=this.autoResume;
+      if(previous&&fight.turns===previous.turns){
+        this.combatStepAt=previous.stepAt;
+        this.combatWindow=previous.window;
+      }else{
+        this.combatStepAt=now;
+        this.combatWindow=turnWindow(now);
+      }
+      this.autoResume=null;
+      this.odswiezPanelPostaci();
+    }
+    this.combatPanel.renderFight(fight,this.combatReward);
   },
 
-  wykonajTureWalki(side) {
-    const fight = this.combat;
-    if (!fight?.attack(side)) return;
-    this.combatStepAt = this.time.now + (fight.auto ? 180 : 350);
+  // Niezależnie od trybu rozliczamy wynik dokładnie raz.
+  rozliczWynikWalki(fight) {
+    if(!fight?.result||fight.resultReported)return;
+    fight.resultReported=true;
     if (fight.result === 'win') {
-      this.combatReward = fight.monster.experience;
-      PlayerStats.addExperience(this.postacGracza, this.combatReward);
-      this.usmiercPotwora(fight.monster);
-      fight.log.push({ type: 'system', text: 'Zwycięstwo! +' + this.combatReward + ' EXP' });
+      if(fight.testGroup){
+        this.combatReward=0;
+        fight.log.push({type:'system',text:'Zwycięstwo testowe — bez EXP i łupów.'});
+      }else{
+        this.combatReward=fight.actor('monster').experience;
+        PlayerStats.addExperience(this.postacGracza,this.combatReward);
+        this.usmiercPotwora(this.combatWorldMonster);
+        fight.log.push({type:'system',text:'Zwycięstwo! +'+this.combatReward+' EXP'});
+      }
     } else if (fight.result === 'loss') {
-      fight.log.push({ type: 'system', text: 'Porażka — odrodzenie w bazie.' });
+      fight.log.push({type:'system',text:fight.testGroup?'Porażka testowa — zakończ walkę.':'Porażka — odrodzenie w bazie.'});
     }
+  },
+
+  wykonajTureWalki(side, skillId = null, automatic = false, targets=null) {
+    const fight = this.combat;
+    if (!fight || !(automatic ? fight.autoAttack(side) : fight.attack(side, skillId, targets))) return false;
+    this.combatStepAt = this.time.now + 350;
+    this.combatSelection=null;
+    this.combatWindow=turnWindow(this.combatStepAt);
+    this.rozliczWynikWalki(fight);
     this.odswiezPanelPostaci();
     this.combatPanel.renderFight(fight, this.combatReward);
+    return true;
+  },
+
+  wykonajSerieAutomatu(fight,now) {
+    if(!fight.auto||fight.result)return;
+    const batch=runAutoBatch(fight);
+    if(batch.blocked){
+      fight.auto=false;
+      this.autoResume=null;
+      fight.log.push({type:'system',text:'Automat zatrzymany — nie można wykonać kolejnego ruchu.'});
+    }
+    this.combatStepAt=now+(fight.auto?0:350);
+    this.combatWindow=turnWindow(this.combatStepAt);
+    this.combatSelection=null;
+    this.rozliczWynikWalki(fight);
+    // Jeden widok końcowy (lub rzadki podgląd długiej walki), bez
+    // tworzenia tekstur i odświeżania Eq po każdej z setek akcji.
+    if(fight.result||batch.blocked||now>=this.autoPaintAt){
+      this.autoPaintAt=now+200;
+      this.odswiezPanelPostaci();
+      this.combatPanel.renderFight(fight,this.combatReward);
+    }
   },
 
   // Zegar sceny steruje wyłącznie chwilą pokazania następnej tury.
@@ -97,27 +199,41 @@ const CombatManager = {
       } else {
         this.combatPanel.renderRecovery(seconds);
       }
-    } else if (this.combat && !this.combat.result &&
-               this.time.now >= this.combatStepAt &&
-               (this.combat.auto || this.combat.turn === 'monster')) {
-      this.wykonajTureWalki(this.combat.turn);
+    }else if(this.combat&&!this.combat.result){
+      const fight=this.combat,now=this.time.now;
+      this.combatPanel.updateTurnClock(fight);
+      if(now>=this.combatStepAt){
+        if(fight.auto)this.wykonajSerieAutomatu(fight,now);
+        else if(fight.turn!=='player'||fight.isStunned(fight.turn))
+          this.wykonajTureWalki(fight.turn,null,true);
+        else if(this.combatSelection&&now>=this.combatSelection.deadline)
+          this.zatwierdzCeleUmiejetnosci();
+        else if(!this.combatSelection&&now>=this.combatWindow.deadline)
+          this.wykonajTureWalki('player'); // podstawowy atak albo podejście
+      }
     }
     return true;
   },
 
   // Kliknięcie przycisku po zakończeniu pojedynku.
   zakonczWalke() {
-    const result = this.combat?.result;
-    if (!result) return;
-    if (result === 'loss') {
-      const hp = this.combat.monster.resources.hp;
-      hp.current = hp.max;
+    const result=this.combat?.result;
+    if(!result)return;
+    const test=Boolean(this.combat.testGroup);
+    if(result==='loss'&&!test){
+      const hp=this.combat.actor('monster').resources.hp;
+      hp.current=hp.max;
     }
-    this.combat = null;
-    PlayerStats.restoreCombatResources(this.postacGracza);
+    this.combat=null;
+    this.autoResume=null;
+    this.combatSelection=null;
+    this.combatWindow=null;
+    this.combatWorldMonster=null;
+    if(test)PlayerStats.restoreResources(this.postacGracza);
+    else PlayerStats.restoreCombatResources(this.postacGracza);
     this.odswiezPanelPostaci();
     this.zamknijPanelWalki();
-    if (result === 'loss') {
+    if (result === 'loss' && !test) {
       this.przelaczNaMape2();
       const lvl = this.postacGracza.level;
       const minutes = lvl <= 10 ? 1 : lvl <= 25 ? 2 : 3;

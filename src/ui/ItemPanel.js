@@ -91,7 +91,7 @@ export default class ItemPanel{
     b.addEventListener('contextmenu',e=>e.preventDefault());
     stop(b);t.button=b;this.targets.push(t);this.layer.append(b);
   }
-  canShow(){const s=this.scene;return !s.worldMapOpen&&!s.dialogOpen&&!s.ustawieniaOtwarte&&!s.journalOpen&&!s.menuNPC;}
+  canShow(){const s=this.scene;return !s.skillPanelOpen&&!s.worldMapOpen&&!s.dialogOpen&&!s.ustawieniaOtwarte&&!s.journalOpen&&!s.menuNPC;}
   canAct(){return this.canShow()&&!this.scene.combatPanel&&!this.scene.chatTyping&&this.scene.postacGracza.resources.hp.current>0;}
   focusGame(){const c=this.scene.game.canvas;c.tabIndex=-1;c.focus({preventScroll:true});}
   stopMovement(){

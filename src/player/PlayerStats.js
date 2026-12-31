@@ -1,4 +1,5 @@
 import { itemDefinition } from '../items/ItemCatalog.js';
+import { getPassiveBonuses } from '../skills/SkillSystem.js';
 
 // Robocze wartości startowe. Balans wysokich poziomów i EQ dopiero po symulacjach.
 const makeProfession = (id, name, weapons, attackRange, damageType, scaling, base, levelGrowth) => ({
@@ -9,7 +10,7 @@ const makeProfession = (id, name, weapons, attackRange, damageType, scaling, bas
     attackSpeed: 1, physicalDamage: 0, magicDamage: 0, block: 0,
     criticalChance: 5, criticalMultiplier: 1.5,
     physicalCriticalChance: 0, magicCriticalChance: 0,
-    physicalCriticalMultiplier: 0, magicCriticalMultiplier: 0,
+    physicalCriticalMultiplier: 0, magicCriticalMultiplier: 0, poisonDamage: 0,
     ...base
   },
   levelGrowth
@@ -120,6 +121,8 @@ const PlayerStats = {
 
       inventory: [],
       skills: {},
+      skillBuilds: [{name:'PvP solo',ranks:{}},{name:'Grupowy',ranks:{}},{name:'PvE',ranks:{}}],
+      activeSkillBuild: 0,
       gold: 0
     };
   },
@@ -142,6 +145,7 @@ const PlayerStats = {
     const base = character.baseStats;
     const equipment = character.equipmentBonuses || {};
     const skills = character.skillBonuses || {};
+    const passives = getPassiveBonuses(character);
 
     const stats = {};
 
@@ -150,7 +154,7 @@ const PlayerStats = {
       stats[key] =
         (base[key] ?? profession.baseStats[key]) +
         (equipment[key] || 0) +
-        (skills[key] || 0);
+        (skills[key] || 0) + (passives[key] || 0);
 
     });
 
@@ -173,7 +177,7 @@ const PlayerStats = {
     for (const key of ['hp', 'mana', 'energy']) {
       stats[key] = Math.max(key === 'hp' ? 1 : 0, Math.round(stats[key]));
     }
-    for (const key of ['physicalDamage', 'magicDamage', 'armor', 'magicResistance']) {
+    for (const key of ['physicalDamage', 'magicDamage', 'armor', 'magicResistance', 'poisonDamage']) {
       stats[key] = Math.max(0, stats[key]);
     }
     stats.dodge = clamp(stats.dodge, 0, 50);
