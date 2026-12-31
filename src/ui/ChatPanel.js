@@ -1,4 +1,5 @@
 import { LAYOUT, Theme } from './Theme.js';
+import ChatTranscript from '../multiplayer/ChatTranscript.js';
 // Stały czat HTML w obrębie canvasu. Funkcjonalny lokalnie, bez połączenia z serwerem.
 export default class ChatPanel {
   constructor(scene) {
@@ -6,6 +7,7 @@ export default class ChatPanel {
     this.channel = 'Ogólny';
     this.channels = ['Ogólny','Lokalny','Grupa','Klan','Prywatny'];
     this.history = [];
+    this.transcript=scene.multiplayerMode?new ChatTranscript(scene.currentMapKey):null;
     this.game = scene.game.canvas.parentElement;
     this.game.style.position = 'relative';
     const node = (tag, cls, label) => {
@@ -51,7 +53,7 @@ export default class ChatPanel {
     form.append(this.input,send);
     this.chat.append(title,this.tabs,this.messages,form);
     this.root.append(this.mapFrame,this.chat,this.frame);this.game.append(this.root);
-    this.addMessage('System',scene.multiplayerMode?'Test online: ruch i czat. Walka, zadania i przejścia między mapami są wyłączone.':'Czat testowy — bez połączenia z serwerem.','System');
+    this.addMessage('System',scene.multiplayerMode?'Test online: ruch, czat i przejścia. Kliknij wilka, aby testowo go pokonać (bez EXP i łupów). Walka i zadania jeszcze lokalnie.':'Czat testowy — bez połączenia z serwerem.','System');
     form.addEventListener('submit',e=>{e.preventDefault();this.send();});
     this.input.addEventListener('focus',()=>this.setTyping(true));
     this.input.addEventListener('blur',()=>this.setTyping(false));
@@ -87,6 +89,7 @@ export default class ChatPanel {
     // Wymiary rodzica, nie własne przekształcenia nakładki.
     this.observer.observe(this.game);
     this.sync();
+    if(this.transcript)this.historyTimer=setInterval(()=>{if(this.transcript.prune())this.render(false);},1000);
     scene.events.once('shutdown',()=>this.destroy());
   }
   setTyping(on){
@@ -125,27 +128,44 @@ export default class ChatPanel {
   setMultiplayerStatus(text){if(this.title&&this.title.textContent!==text)this.title.textContent=text;}
   // Punkt integracji z transportem multiplayer: addMessage(nick, text, channel).
   addMessage(nick,body,channel='Ogólny'){
-    this.history.push({nick,body,channel});
+    this.history.push({nick,body,channel,sentAt:Date.now()});
     if(this.history.length>250)this.history.shift();
     this.render(true);
+  }
+  setChatMap(key){
+    if(this.transcript?.setMap(key))this.render(true);
+  }
+  replaceServerHistory(packet){
+    if(this.transcript?.replace(packet))this.render(true);
+  }
+  addServerMessage(m){
+    if(this.transcript?.add(m))this.render(true);
   }
   render(follow=false){
     for(const [name,b] of this.buttons){
       const active=name===this.channel;
       b.style.background=active?'var(--ardea-active)':'var(--ardea-button)';b.setAttribute('aria-pressed',String(active));
     }
+    const scrollTop=this.messages.scrollTop;
     this.messages.replaceChildren();
-    for(const row of this.history){
+    const rows=this.transcript?[...this.history,...this.transcript.messages()].sort((a,b)=>a.sentAt-b.sentAt||(a.id??0)-(b.id??0)):this.history;
+    for(const row of rows){
       if(row.channel!=='System' && this.channel!=='Ogólny' && row.channel!==this.channel)continue;
       const line=document.createElement('div');
       line.style.marginBottom='4px';
       const n=document.createElement('strong');
       n.style.color=row.channel==='System'?'var(--ardea-accent)':'var(--ardea-text)';
       n.textContent=(row.channel==='System'?'': '['+row.channel+'] ')+row.nick+': ';
+      if(row.id!=null){
+        const time=document.createElement('span');
+        time.style.cssText='opacity:.65;font-size:10px;margin-right:4px;';
+        time.textContent=new Date(row.sentAt).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'});
+        line.append(time);
+      }
       line.append(n,document.createTextNode(row.body));
       this.messages.append(line);
     }
-    if(follow)this.messages.scrollTop=this.messages.scrollHeight;
+    this.messages.scrollTop=follow?this.messages.scrollHeight:scrollTop;
   }
   ustawWidocznosc(){
     const s=this.scene;
@@ -191,6 +211,7 @@ export default class ChatPanel {
     this.inCombat=active;this.sync();
   }
   destroy(){
+    clearInterval(this.historyTimer);
     if(this.pendingSync!=null)window.cancelAnimationFrame(this.pendingSync);
     this.observer.disconnect();
     this.scene.scale.off('resize',this.syncHandler);

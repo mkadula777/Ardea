@@ -1,61 +1,132 @@
 import {randomUUID} from 'node:crypto';
 import {createCharacterState} from '../src/game/CharacterState.js';
 import {DIRECTIONS, MAP_KEY, PLAYER_SPEED, INPUT_TIMEOUT_MS,TICK_MS} from '../src/multiplayer/Protocol.js';
+import {connectedMap,playerTouchesPortal,portalArrival} from '../src/world/PortalGeometry.js';
+import {WorldMonsters} from './WorldMonsters.js';
 
 export class WorldSession{
-  constructor(map){
-    this.map=map;this.players=new Map();this.nextNumber=1;this.sequence=0;
+  constructor(mapOrMaps){
+    this.maps=mapOrMaps instanceof Map?mapOrMaps:new Map([[MAP_KEY,mapOrMaps]]);
+    this.map=this.maps.get(MAP_KEY);if(!this.map)throw new Error('Brak mapy startowej.');
+    this.players=new Map();this.nextNumber=1;this.sequence=0;this.now=0;
+    this.monsters=new WorldMonsters(this.maps);
   }
   join(){
     const id=randomUUID(),nickname='Gracz '+this.nextNumber++;
     const {character}=createCharacterState({id,nickname});
-    const p={id,nickname,character,mapKey:MAP_KEY,...this.map.spawnPoint([...this.players.values()]),direction:'down',moving:false,input:null,inputAt:0,route:[]};
+    const pos=this.map.spawnPoint([...this.players.values()].filter(p=>p.mapKey===MAP_KEY));
+    if(!pos)throw new Error('Brak miejsca na postać.');
+    const p={id,nickname,character,mapKey:MAP_KEY,...pos,direction:'down',moving:false,input:null,inputAt:0,
+      route:[],targetMonster:null,positionVersion:0};
     this.players.set(id,p);return p;
   }
   leave(id){this.players.delete(id);}
+  stop(p){p.input=null;p.route=[];p.targetMonster=null;p.moving=false;}
+  canTestMonster(p,m){
+    if(!m?.active||m.mapKey!==p.mapKey)return false;
+    const map=this.maps.get(p.mapKey);
+    return Math.hypot(p.x-m.x,p.y-m.y)<=76&&
+      map.clearSight({x:p.x,y:p.y+16},{x:m.x,y:m.y+15});
+  }
+  tryDefeat(p,m,now){
+    if(!this.canTestMonster(p,m))return false;
+    // Tylko lokalny test wspólnego świata; brak walki, EXP i łupów.
+    this.stop(p);return this.monsters.defeat(m.id,now);
+  }
   command(id,cmd,now){
     const p=this.players.get(id);if(!p||!cmd)return false;
+    this.now=Math.max(this.now,now);
+    const map=this.maps.get(p.mapKey);
     switch(cmd.type){
       case 'move':
         if(!Object.hasOwn(DIRECTIONS,cmd.direction))return false;
-        p.route=[];p.input=cmd.direction;p.inputAt=now;return true;
+        this.stop(p);p.input=cmd.direction;p.inputAt=now;return true;
       case 'go':
         if(!Number.isFinite(cmd.x)||!Number.isFinite(cmd.y))return false;
-        p.input=null;
-        p.route=this.map.route(p,cmd);return true;
-      case 'stop':p.input=null;p.route=[];p.moving=false;return true;
+        this.stop(p);
+        const door=map.portal;
+        if(door&&this.maps.has(connectedMap(p.mapKey))&&cmd.x>=door.x&&cmd.x<=door.x+door.width&&cmd.y>=door.y&&cmd.y<=door.y+door.height){
+          const north=p.mapKey!=='mapa001';
+          p.route=map.route(p,{x:door.x+40,y:north?24:map.height-32});
+          // Górny portal: środek siatki y=28 może tylko dotykać strefy.
+          // Domykamy 4 piksele rzeczywistym ruchem, a nie teleportacją.
+          const q=p.route.at(-1)??p;
+          const entry={x:q.x,y:24};
+          if(north&&q.y<=32&&playerTouchesPortal(entry,door)&&!playerTouchesPortal(q,door)&&
+            map.axisClear(q.x,q.y,entry.x,entry.y))p.route.push(entry);
+        }else p.route=map.route(p,cmd);
+        return true;
+      case 'stop':this.stop(p);return true;
+      case 'testMonster':{
+        const m=this.monsters.get(cmd.id);
+        if(!m?.active||m.mapKey!==p.mapKey)return false;
+        if(this.tryDefeat(p,m,now))return true;
+        this.stop(p);p.route=map.route(p,m);
+        if(!p.route.length)return false;
+        p.targetMonster=m.id;return true;
+      }
       default:return false;
     }
   }
+  transition(p,map){
+    const key=connectedMap(p.mapKey),next=this.maps.get(key);
+    if(!next||!playerTouchesPortal(p,map.portal))return false;
+    const arrival=portalArrival(next.portal,next.height,key);if(!arrival)return false;
+    const dest=next.clear(arrival.x,arrival.y)&&!playerTouchesPortal(arrival,next.portal)?arrival:
+      next.nearest(arrival,q=>!playerTouchesPortal(q,next.portal));
+    if(!dest)return false;
+    this.stop(p);Object.assign(p,dest,{mapKey:key,direction:key===MAP_KEY?'up':'down',positionVersion:p.positionVersion+1});
+    return true;
+  }
   tick(now){
-    const step=PLAYER_SPEED*TICK_MS/1000;
+    this.now=Math.max(this.now,now);now=this.now;
+    // Respawn nie zależy od liczby graczy ani obecności na mapie.
+    const changed=this.monsters.tick(now);
     for(const p of this.players.values()){
-      let dx=0,dy=0,limit=step;
+      const map=this.maps.get(p.mapKey);
+      if(changed.has(p.mapKey)&&!map.clear(p.x,p.y)){
+        // Jeżeli ktoś stał na spawnie, przesuń go do najbliższego wolnego punktu.
+        const dest=map.nearest(p,q=>!playerTouchesPortal(q,map.portal));
+        if(dest){this.stop(p);Object.assign(p,dest);p.positionVersion++;}
+      }
+      let dx=0,dy=0,limit=PLAYER_SPEED*TICK_MS/1000;
       if(p.input&&now-p.inputAt>=INPUT_TIMEOUT_MS)p.input=null;
+      if(p.targetMonster){
+        const m=this.monsters.get(p.targetMonster);
+        if(!m?.active||m.mapKey!==p.mapKey)this.stop(p);
+        else if(this.tryDefeat(p,m,now))continue;
+      }
       if(p.input)[dx,dy]=DIRECTIONS[p.input];
       else if(p.route.length){
-        // Usuwamy już osiągnięte punkty.
         while(p.route.length&&p.route[0].x===p.x&&p.route[0].y===p.y)p.route.shift();
         const q=p.route[0];
         if(q){
           dx=Math.sign(q.x-p.x);dy=Math.sign(q.y-p.y);
-          if(dx&&dy){p.route=[];dx=0;dy=0;}
-          else limit=Math.min(step,Math.abs(q.x-p.x)+Math.abs(q.y-p.y));
+          if(dx&&dy){this.stop(p);dx=0;dy=0;}
+          else limit=Math.min(limit,Math.abs(q.x-p.x)+Math.abs(q.y-p.y));
         }
       }
       const before={x:p.x,y:p.y};
       if(dx||dy){
         p.direction=dx>0?'right':dx<0?'left':dy>0?'down':'up';
-        const q=this.map.advance(p,dx,dy,limit);
-        Object.assign(p,q);
+        Object.assign(p,map.advance(p,dx,dy,limit));
         if(p.route.length&&p.x===p.route[0].x&&p.y===p.route[0].y)p.route.shift();
         else if(p.route.length&&p.x===before.x&&p.y===before.y)p.route=[];
       }
       p.moving=p.x!==before.x||p.y!==before.y;
+      if(this.transition(p,map))continue;
+      if(p.targetMonster){
+        const m=this.monsters.get(p.targetMonster);
+        if(!this.tryDefeat(p,m,now)&&!p.route.length)p.targetMonster=null;
+      }
     }
     this.sequence++;
   }
-  snapshot(){
-    return {type:'snapshot',seq:this.sequence,players:[...this.players.values()].map(({id,nickname,mapKey,x,y,direction,moving})=>({id,nickname,mapKey,x,y,direction,moving}))};
+  snapshot(id=null){
+    const self=id?this.players.get(id):null,mapKey=self?.mapKey;
+    return {type:'snapshot',seq:this.sequence,onlineCount:this.players.size,
+      players:[...this.players.values()].filter(p=>!mapKey||p.mapKey===mapKey)
+        .map(({id,nickname,mapKey,x,y,direction,moving,positionVersion})=>({id,nickname,mapKey,x,y,direction,moving,positionVersion})),
+      monsters:this.monsters.snapshot(mapKey,this.now)};
   }
 }

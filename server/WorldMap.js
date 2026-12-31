@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {MAP_KEY} from '../src/multiplayer/Protocol.js';
-import {MAP_001_ASSET,PLAYER_SPAWN,START_MAP_STATIC_OBSTACLES} from '../src/world/WorldEntities.js';
+import {MAP_ASSETS,PLAYER_SPAWN,START_MAP_STATIC_OBSTACLES} from '../src/world/WorldEntities.js';
+import {portalRect} from '../src/world/PortalGeometry.js';
 
 // Współrzędne sprite'a gracza: origin 0.5; grafika 32x48; body 20x16, offset 6,32.
 const CELL=8;
@@ -11,21 +12,43 @@ const distance=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
 const overlap=(a,b)=>a.left<b.x+b.width&&a.right>b.x&&a.top<b.y+b.height&&a.bottom>b.y;
 
 export class WorldMap{
-  constructor(source,{staticObstacles=[]}={}){
+  constructor(source,{key=MAP_KEY,staticObstacles=[]}={}){
     const {width,height,tilewidth,tileheight}=source??{};
     if(![width,height,tilewidth,tileheight].every(n=>Number.isSafeInteger(n)&&n>0)||width*tilewidth>4096||height*tileheight>4096)
       throw new Error('Nieobsługiwane wymiary mapy testowej.');
-    this.width=width*tilewidth;this.height=height*tileheight;
+    this.key=key;this.width=width*tilewidth;this.height=height*tileheight;
+    this.portal=portalRect(source,key);
     if(this.width<40||this.height<56)throw new Error('Mapa jest za mała.');
     const layer=source.layers?.find(l=>l.type==='objectgroup'&&l.name==='kolizje');
     if(!Array.isArray(layer?.objects))throw new Error('Brak warstwy kolizje w mapie Tiled.');
-    this.obstacles=[...layer.objects.filter(finiteRect),...staticObstacles.filter(finiteRect)]
+    this.staticObstacles=[...layer.objects.filter(finiteRect),...staticObstacles.filter(finiteRect)]
       .map(({x,y,width,height})=>({x,y,width,height}));
     this.cols=Math.floor(this.width/CELL);this.rows=Math.floor(this.height/CELL);
     this.free=new Uint8Array(this.cols*this.rows);
-    for(let i=0;i<this.free.length;i++){const p=this.point(i);this.free[i]=this.clear(p.x,p.y)?1:0;}
+    this.setDynamicObstacles([]);
     this.spawn=this.nearest(PLAYER_SPAWN);
     if(!this.spawn)throw new Error('Nie znaleziono bezpiecznego spawnu.');
+  }
+  setDynamicObstacles(rects){
+    this.obstacles=[...this.staticObstacles,...rects.filter(finiteRect)];
+    for(let i=0;i<this.free.length;i++){const p=this.point(i);this.free[i]=this.clear(p.x,p.y)?1:0;}
+  }
+  rectClear(r){
+    if(!finiteRect(r)||r.x<0||r.y<0||r.x+r.width>this.width||r.y+r.height>this.height)return false;
+    return !this.staticObstacles.some(o=>overlap({left:r.x,right:r.x+r.width,top:r.y,bottom:r.y+r.height},o));
+  }
+  clearSight(a,b){
+    // Przecięcie odcinka z prostokątem; działa też dla bardzo cienkich ścian.
+    return !this.staticObstacles.some(r=>{
+      let lo=0,hi=1;
+      for(const [v,d,min,max] of [[a.x,b.x-a.x,r.x,r.x+r.width],[a.y,b.y-a.y,r.y,r.y+r.height]]){
+        if(d===0){if(v<=min||v>=max)return false;continue;}
+        const t1=(min-v)/d,t2=(max-v)/d;
+        lo=Math.max(lo,Math.min(t1,t2));hi=Math.min(hi,Math.max(t1,t2));
+        if(lo>=hi)return false;
+      }
+      return lo<hi;
+    });
   }
   point(i){return {x:(i%this.cols)*CELL+CELL/2,y:Math.floor(i/this.cols)*CELL+CELL/2};}
   clear(x,y){return this.axisClear(x,y,x,y);}
@@ -44,7 +67,7 @@ export class WorldMap{
     return best;
   }
   spawnPoint(occupied=[]){
-    return this.nearest(this.spawn,q=>occupied.every(p=>Math.hypot(p.x-q.x,p.y-q.y)>=32))??{...this.spawn};
+    return this.nearest(this.spawn,q=>occupied.every(p=>Math.hypot(p.x-q.x,p.y-q.y)>=32))??this.nearest(this.spawn);
   }
   // Łączy dowolną pozycję po ruchu klawiaturą z siatką bez cięcia rogów.
   entry(start){
@@ -112,10 +135,12 @@ export class WorldMap{
     return {x:p.x+dx*lo,y:p.y+dy*lo};
   }
 }
-export function loadWorldMap(file=new URL('../public'+MAP_001_ASSET,import.meta.url)){
-  // W tym etapie NPC i wilk są nieruchomą dekoracją. Ich interakcje pozostają wyłączone.
-  const source=JSON.parse(readFileSync(file,'utf8'));
-  const world=new WorldMap(source,{staticObstacles:START_MAP_STATIC_OBSTACLES});
-  world.key=MAP_KEY;
-  return world;
+export function loadWorldMap(file,key=MAP_KEY){
+  if(!Object.hasOwn(MAP_ASSETS,key))throw new Error('Nieznana mapa: '+key);
+  const path=file??new URL('../public'+MAP_ASSETS[key],import.meta.url);
+  const source=JSON.parse(readFileSync(path,'utf8').replace(/^\uFEFF/,''));
+  return new WorldMap(source,{key,staticObstacles:key===MAP_KEY?START_MAP_STATIC_OBSTACLES:[]});
+}
+export function loadWorldMaps(){
+  return new Map(Object.keys(MAP_ASSETS).map(key=>[key,loadWorldMap(undefined,key)]));
 }

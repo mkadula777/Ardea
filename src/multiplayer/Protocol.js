@@ -1,5 +1,7 @@
 // Wspólny kontrakt wiadomości. Klient przesyła intencje, nigdy własny stan.
-export const PROTOCOL_VERSION=1;
+export const PROTOCOL_VERSION=3;
+export const CHAT_HISTORY_MS=10*60*1000;
+export const CHAT_HISTORY_LIMIT=200;
 export const SOCKET_PATH='/ardea-ws';
 export const TICK_MS=50;
 export const PLAYER_SPEED=180;
@@ -17,6 +19,7 @@ export function parseCommand(raw){
     case 'move':return isDirection(x.direction)?{type:'move',direction:x.direction}:null;
     case 'go':return Number.isFinite(x.x)&&Number.isFinite(x.y)&&Math.abs(x.x)<=1e6&&Math.abs(x.y)<=1e6?{type:'go',x:x.x,y:x.y}:null;
     case 'stop':return {type:'stop'};
+    case 'testMonster':return typeof x.id==='string'&&x.id.length>0&&x.id.length<=100?{type:'testMonster',id:x.id}:null;
     case 'chat':{
       if(typeof x.body!=='string'||x.body.length>200||!['Ogólny','Lokalny'].includes(x.channel))return null;
       const body=x.body.trim();

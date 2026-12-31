@@ -20,7 +20,8 @@ import CombatManager from '../combat/CombatManager.js';
 import { createCharacterState } from '../game/CharacterState.js';
 import { PROFESSIONS } from '../player/PlayerStats.js';
 import OnlineScene from '../multiplayer/OnlineScene.js';
-import {MAP_001_ASSET,PLAYER_SPAWN,JAN_SPAWN,WOLF_SPAWN} from '../world/WorldEntities.js';
+import {MAP_001_ASSET,MAP_002_ASSET,PLAYER_SPAWN,JAN_SPAWN,WOLF_SPAWN} from '../world/WorldEntities.js';
+import {portalRect,portalZone} from '../world/PortalGeometry.js';
 
 import QuestManager from '../quests/QuestManager.js';
 import QuestJournal from '../quests/QuestJournal.js';
@@ -111,7 +112,7 @@ class GameScene extends Phaser.Scene {
 
     this.load.tilemapTiledJSON(
       'mapa002',
-      '/maps/mapa2/mapa2.tmj'
+      MAP_002_ASSET
     );
 
     this.load.image('tiles_miasto', '/tilesets/base_out_atlas.png');
@@ -274,6 +275,8 @@ class GameScene extends Phaser.Scene {
       if (!pointer.leftButtonDown()) return;
 
       if(this.multiplayerMode){
+        const monster=this.potwory.find(m=>m.aktywny&&currentlyOver?.includes(m.obiekt));
+        if(monster){this.onlineScene?.testMonster(monster.instanceId);return;}
         const p=kamera.getWorldPoint(pointer.x,pointer.y);
         this.onlineScene?.go(p.x,p.y);
         return;
@@ -512,30 +515,7 @@ class GameScene extends Phaser.Scene {
   // =====================================================
 
   znajdzPrzejscieMapy1(map) {
-    const layer = this.znajdzWarstwePrzejsc(map);
-
-    let srodekX = map.widthInPixels / 2;
-
-    if (layer && layer.objects.length > 0) {
-      const dolne = layer.objects
-        .filter(obj =>
-          obj.width > 0 &&
-          obj.height > 0 &&
-          obj.y + obj.height >= map.heightInPixels - 64
-        )
-        .sort((a, b) => b.y - a.y);
-
-      if (dolne.length > 0) {
-        srodekX = dolne[0].x + dolne[0].width / 2;
-      }
-    }
-
-    this.przejscieMapa1 = {
-      x: srodekX - 40,
-      y: map.heightInPixels - 48,
-      width: 80,
-      height: 48
-    };
+    this.przejscieMapa1=portalRect(map,'mapa001');
 
     console.log('Przejście mapa 1:', this.przejscieMapa1);
   }
@@ -545,26 +525,7 @@ class GameScene extends Phaser.Scene {
   // =====================================================
 
   znajdzPrzejscieMapy2(map) {
-    const layer = this.znajdzWarstwePrzejsc(map);
-
-    let srodekX = map.widthInPixels / 2;
-
-    if (layer && layer.objects.length > 0) {
-      const gorne = layer.objects
-        .filter(obj => obj.width > 0 && obj.height > 0)
-        .sort((a, b) => a.y - b.y);
-
-      if (gorne.length > 0) {
-        srodekX = gorne[0].x + gorne[0].width / 2;
-      }
-    }
-
-    this.przejscieMapa2 = {
-      x: srodekX - 40,
-      y: 0,
-      width: 80,
-      height: 48
-    };
+    this.przejscieMapa2=portalRect(map,'mapa002');
 
     console.log('Przejście mapa 2:', this.przejscieMapa2);
   }
@@ -589,10 +550,7 @@ class GameScene extends Phaser.Scene {
 
     // Strefa aktywacji jest mniejsza od grafiki drzwi.
     // Uruchamia przejście wyłącznie przy fizycznym kontakcie.
-    const strefaX = p.x + 8;
-    const strefaY = p.y + 12;
-    const strefaSzerokosc = 64;
-    const strefaWysokosc = 24;
+    const {x:strefaX,y:strefaY,width:strefaSzerokosc,height:strefaWysokosc}=portalZone(p);
 
     this.przejscieStrefa = this.add.zone(
       strefaX + strefaSzerokosc / 2,

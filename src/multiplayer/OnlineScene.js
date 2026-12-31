@@ -1,16 +1,20 @@
 import MultiplayerClient from './MultiplayerClient.js';
 import InventorySystem from '../items/InventorySystem.js';
 import {isDirection} from './Protocol.js';
+import {MAP_ASSETS} from '../world/WorldEntities.js';
 
 // Adapter sceny. Dane z serwera są jedynym źródłem położenia online.
 export default class OnlineScene{
   constructor(scene){
     this.scene=scene;this.selfId=null;this.seq=-1;this.self=null;
-    this.remotes=new Map();this.lastDirection=null;this.lastSent=-Infinity;this.blocked=false;this.hasPosition=false;this.destroyed=false;
+    this.remotes=new Map();this.monsterStates=new Map();this.lastDirection=null;this.lastSent=-Infinity;this.blocked=false;this.hasPosition=false;this.destroyed=false;
     // Fizyka przeglądarki nie prowadzi postaci online – wyświetla stan serwera.
     scene.zatrzymajRuch();scene.player.body.moves=false;scene.player.body.checkCollision.none=true;
     scene.usunStrefePrzejscia();
-    scene.starzec?.disableInteractive();scene.wilk?.disableInteractive();
+    scene.starzec?.disableInteractive();
+    // Wilk pojawia się dopiero po otrzymaniu wspólnego stanu z serwera.
+    for(const m of scene.potwory)m.aktywny=false;
+    scene.aktualizujWidocznoscWilka();
     this.blur=()=>{this.stop(true);scene.input.keyboard?.resetKeys();};
     this.visibility=()=>{if(document.hidden)this.blur();};
     window.addEventListener('blur',this.blur);
@@ -19,7 +23,11 @@ export default class OnlineScene{
     scene.events.once('destroy',()=>this.destroy());
     this.net=new MultiplayerClient({
       onWelcome:m=>this.welcome(m),onSnapshot:m=>this.snapshot(m),
-      onChat:m=>scene.chatPanel?.addMessage(m.nickname,m.body,m.channel),
+      onChat:m=>{
+        if(m.channel==='System')scene.chatPanel?.addMessage(m.nickname,m.body,m.channel);
+        else scene.chatPanel?.addServerMessage(m);
+      },
+      onChatHistory:m=>scene.chatPanel?.replaceServerHistory(m),
       onStatus:s=>this.status(s)
     });
   }
@@ -31,6 +39,8 @@ export default class OnlineScene{
       this.self=null;this.selfId=null;
       for(const id of this.remotes.keys())this.removeRemote(id);
       this.scene.player.anims.stop();
+      for(const m of this.scene.potwory)m.aktywny=false;
+      this.scene.aktualizujWidocznoscWilka();this.monsterStates.clear();
     }
   }
   welcome(m){
@@ -42,25 +52,68 @@ export default class OnlineScene{
     s.ekwipunekStrony=s.inventorySystem.pages;
     if(s.itemPanel)s.itemPanel.model=s.inventorySystem;
     s.odswiezPanelPostaci();
-    this.status('Online: '+m.character.nickname+' · test ruchu i czatu');
+    this.status('Online: '+m.character.nickname+' · test wspólnego świata');
   }
   validActor(p){
-    return p&&typeof p.id==='string'&&typeof p.nickname==='string'&&p.mapKey===this.scene.currentMapKey&&
+    return p&&typeof p.id==='string'&&typeof p.nickname==='string'&&Object.hasOwn(MAP_ASSETS,p.mapKey)&&
       Number.isFinite(p.x)&&Number.isFinite(p.y)&&isDirection(p.direction);
+  }
+  switchMap(key){
+    const s=this.scene;if(key===s.currentMapKey)return;
+    for(const id of this.remotes.keys())this.removeRemote(id);
+    this.monsterStates.clear();
+    s.chatPanel?.setChatMap?.(key);
+    // Istniejące funkcje przełączają grafikę i UI mapy, nigdy nie wybierają
+    // lokacji online. Wywołuje je wyłącznie potwierdzony snapshot serwera.
+    if(key==='mapa002')s.przelaczNaMape2();
+    else if(key==='mapa001')s.przelaczNaMape1();
+    s.usunStrefePrzejscia();s.starzec?.disableInteractive();
+    s.player.body.moves=false;s.player.body.checkCollision.none=true;
+    s.input.keyboard?.resetKeys();this.lastDirection=null;this.hasPosition=false;
+  }
+  applyMonsters(monsters){
+    const s=this.scene,known=new Set();
+    for(const m of monsters??[]){
+      if(m.mapKey!==s.currentMapKey||typeof m.id!=='string'||!Number.isFinite(m.x)||!Number.isFinite(m.y))continue;
+      const view=s.potwory.find(p=>p.instanceId===m.id);
+      if(!view)continue;
+      known.add(m.id);
+      const old=this.monsterStates.get(m.id), changed=view.aktywny!==m.active;
+      view.aktywny=m.active===true;
+      view.resources.hp.current=m.hp;view.resources.hp.max=m.maxHp;
+      view.respawnInMs=m.respawnInMs;
+      if(view.obiekt.x!==m.x||view.obiekt.y!==m.y||changed||!old){
+        view.obiekt.body.reset(m.x,m.y);
+        s.rysujRamkeWilka();
+        view.obiekt.setDepth(m.y+48);s.ramkaWilka.setDepth(m.y+49);s.nazwaWilka.setDepth(m.y+50);
+      }
+      if(changed||!old)s.aktualizujWidocznoscWilka();
+      if((!old||old.active!==m.active)&&!m.active){
+        s.chatPanel?.addMessage('System',m.name+' pokonany testowo. Respawn za '+Math.ceil(m.respawnInMs/1000)+' s.','System');
+      }else if(old&&!old.active&&m.active)s.chatPanel?.addMessage('System',m.name+' odrodził się.','System');
+      this.monsterStates.set(m.id,m);
+    }
+    for(const view of s.potwory){
+      if(known.has(view.instanceId))continue;
+      if(view.aktywny){view.aktywny=false;s.aktualizujWidocznoscWilka();}
+      this.monsterStates.delete(view.instanceId);
+    }
   }
   snapshot(m){
     if(m.seq<this.seq||!this.selfId)return;
-    this.seq=m.seq;const ids=new Set();
+    const self=m.players.find(p=>p.id===this.selfId&&this.validActor(p));if(!self)return;
+    this.seq=m.seq;
+    const relocate=this.self?.positionVersion!==self.positionVersion;
+    this.switchMap(self.mapKey);
+    this.self=self;
+    if(!this.hasPosition||relocate){
+      this.scene.player.body.reset(self.x,self.y);this.hasPosition=true;
+      this.scene.cameras.main.centerOn(self.x,self.y);
+    }
+    this.applyMonsters(m.monsters);
+    const ids=new Set();
     for(const p of m.players){
-      if(!this.validActor(p))continue;
-      if(p.id===this.selfId){
-        this.self=p;
-        if(!this.hasPosition){
-          this.scene.player.body.reset(p.x,p.y);this.hasPosition=true;
-          this.scene.cameras.main.centerOn(p.x,p.y);
-        }
-        continue;
-      }
+      if(!this.validActor(p)||p.id===this.selfId||p.mapKey!==self.mapKey)continue;
       ids.add(p.id);
       let r=this.remotes.get(p.id);
       if(!r){
@@ -74,11 +127,13 @@ export default class OnlineScene{
         r={sprite,label,target:p};
         this.remotes.set(p.id,r);
         s.inniGracze.set(p.id,{id:p.id,mapKey:p.mapKey,sprite});
+      }else if(r.target.positionVersion!==p.positionVersion){
+        r.sprite.setPosition(p.x,p.y);
       }
       r.target=p;
     }
     for(const id of this.remotes.keys())if(!ids.has(id))this.removeRemote(id);
-    this.scene.chatPanel?.setMultiplayerStatus('ONLINE · '+(ids.size+(this.self?1:0))+' graczy');
+    this.scene.chatPanel?.setMultiplayerStatus('ONLINE · '+(m.onlineCount??ids.size+1)+' · Na mapie: '+(ids.size+1));
   }
   removeRemote(id){
     const r=this.remotes.get(id);if(!r)return;
@@ -92,6 +147,11 @@ export default class OnlineScene{
     if(!this.net?.ready||this.blocked||document.hidden)return false;
     this.lastDirection=null;
     return this.net.send({type:'go',x,y});
+  }
+  testMonster(id){
+    if(!this.net?.ready||this.blocked||document.hidden||typeof id!=='string')return false;
+    this.lastDirection=null;
+    return this.net.send({type:'testMonster',id});
   }
   chat(body,channel){
     if(!['Ogólny','Lokalny'].includes(channel)){

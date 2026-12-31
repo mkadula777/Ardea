@@ -1,7 +1,7 @@
 ﻿import {PROTOCOL_VERSION,SOCKET_PATH} from './Protocol.js';
 
 export default class MultiplayerClient {
-  constructor({onWelcome,onSnapshot,onChat,onStatus,url,WebSocketImpl=globalThis.WebSocket}) {
+  constructor({onWelcome,onSnapshot,onChat,onChatHistory,onStatus,url,WebSocketImpl=globalThis.WebSocket}) {
     this.ready=false;
     this.closed=false;
 
@@ -32,6 +32,8 @@ export default class MultiplayerClient {
         onWelcome?.(m);
       }else if(this.ready&&m?.type==='snapshot'&&Number.isSafeInteger(m.seq)&&Array.isArray(m.players)){
         onSnapshot?.(m);
+      }else if(this.ready&&m?.type==='chatHistory'&&Array.isArray(m.messages)){
+        onChatHistory?.(m);
       }else if(this.ready&&m?.type==='chat'){
         onChat?.(m);
       }
