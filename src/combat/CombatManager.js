@@ -2,82 +2,8 @@ import Phaser from 'phaser';
 import PlayerStats from '../player/PlayerStats.js';
 import CombatPanel from '../ui/CombatPanel.js';
 
-// Silnik pojedynku nie korzysta z kamery, klawiatury ani zegara Phaser.
-export class TurnFight {
-  constructor(player, monster, random = Math.random) {
-    this.player = player;
-    this.monster = monster;
-    this.random = random;
-    this.playerStats = PlayerStats.getStats(player);
-    this.monsterStats = { ...monster.baseStats };
-    this.nextPlayer = 1 / Math.max(0.1, this.playerStats.attackSpeed);
-    this.nextMonster = 1 / Math.max(0.1, this.monsterStats.attackSpeed);
-    this.turns = 0;
-    this.result = null;
-    this.auto = false;
-    this.log = [{ type: 'system', text: 'Rozpoczęto walkę.' }];
-  }
-
-  get turn() {
-    if (this.result) return null;
-    return this.nextPlayer <= this.nextMonster + 1e-9 ? 'player' : 'monster';
-  }
-
-  attack(side) {
-    if (this.result || side !== this.turn) return false;
-    const playerTurn = side === 'player';
-    const attacker = playerTurn ? this.player : this.monster;
-    const defender = playerTurn ? this.monster : this.player;
-    const a = playerTurn ? this.playerStats : this.monsterStats;
-    const d = playerTurn ? this.monsterStats : this.playerStats;
-    const name = playerTurn ? attacker.nickname : attacker.name;
-    const target = playerTurn ? defender.name : defender.nickname;
-
-    // Wybieramy typ zwykłego ataku zgodnie z profesją / statystykami.
-    const magic = playerTurn
-      ? this.player.profession === 'mag'
-      : a.magicDamage > a.physicalDamage;
-    const base = Math.max(0, magic ? a.magicDamage : a.physicalDamage);
-    const min = magic ? a.magicDamageMin : a.physicalDamageMin;
-    const max = magic ? a.magicDamageMax : a.physicalDamageMax;
-    const low = Math.max(0, Math.floor(min ?? base * 0.8));
-    const high = Math.max(low, Math.ceil(max ?? base * 1.2));
-    this.turns++;
-
-    const percent = hp => Math.round(100 * hp.current / Math.max(1, hp.max));
-    const entry = {
-      type: 'attack', side, attacker: name, target,
-      attackerHP: percent(attacker.resources.hp),
-      targetHP: percent(defender.resources.hp),
-      magic
-    };
-
-    if (this.random() * 100 < d.dodge) {
-      entry.dodge = true;
-    } else {
-      const raw = low + Math.floor(this.random() * (high - low + 1));
-      const crit = this.random() * 100 < a.criticalChance;
-      const defense = magic ? d.magicResistance : d.armor;
-      const total = raw * (crit ? a.criticalMultiplier : 1);
-      const damage = Math.max(1, Math.round(total - defense));
-      const hp = defender.resources.hp;
-      const actual = Math.min(hp.current, damage);
-      hp.current = Math.max(0, hp.current - damage);
-      Object.assign(entry, {
-        raw, crit, multiplier: a.criticalMultiplier,
-        reduction: Math.max(0, Math.round(total) - damage),
-        damage: actual, targetHP: percent(hp)
-      });
-    }
-    this.log.push(entry);
-    if (playerTurn) this.nextPlayer += 1 / Math.max(0.1, a.attackSpeed);
-    else this.nextMonster += 1 / Math.max(0.1, a.attackSpeed);
-
-    if (this.monster.resources.hp.current === 0) this.result = 'win';
-    else if (this.player.resources.hp.current === 0) this.result = 'loss';
-    return true;
-  }
-}
+import { TurnFight } from './CombatEngine.js';
+export { TurnFight } from './CombatEngine.js';
 
 // Integracja silnika walki z aktualną sceną mapy.
 const CombatManager = {

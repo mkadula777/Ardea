@@ -232,8 +232,9 @@ export default class CombatPanel {
       if(entry.dodge) line('Unik!','#79d5ff',true);
       else {
         line('Siła ataku: '+entry.raw+(entry.magic?' (magiczny)':' (fizyczny)'));
-        if(entry.crit) line('Cios krytyczny ×'+entry.multiplier,'#ffdc68',true);
+        if(entry.crit) line('Cios krytyczny ×'+Number(entry.multiplier.toFixed(2)),'#ffdc68',true);
         if(entry.reduction) line((entry.magic?'Pancerz magiczny':'Pancerz')+': −'+entry.reduction);
+        if(entry.blocked) line('Blok: −'+entry.blockReduction+' obrażeń','#b4c8ed',true);
         line(entry.target+' ('+entry.targetHP+'%) otrzymuje:');
         line('−'+entry.damage+' obrażeń','#ff4141',true);
       }
@@ -261,7 +262,7 @@ export default class CombatPanel {
     if(done)this.selectedEnemy?.ring.setVisible(false);
     this.status.setText(won?'Zwycięstwo! +'+reward+' EXP':lost?'Porażka — powrót do bazy':fight.turn==='player'?'Twój ruch':'Ruch przeciwnika');
     this.statusBG.setFillStyle(done?0x5d452b:fight.turn==='player'?0x567c3f:0x434b55);
-    this.attack.text.setText(done?'ZAKOŃCZ WALKĘ':'ATAKUJ');
+    this.attack.text.setText(done?'ZAKOŃCZ WALKĘ':(!fight.inMelee&&fight.playerMode.range==='melee')?'PODEJDŹ':'ATAKUJ');
     this.enableButton(this.attack,done||(!fight.auto&&fight.turn==='player'));
     this.auto.text.setText((this.compact?'AUTO: ':'WALKA AUTOMATYCZNA: ')+(fight.auto?'WŁ.':'WYŁ.'));
     this.enableButton(this.auto,!done,!done);

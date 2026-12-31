@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Theme, LAYOUT } from './Theme.js';
-import PlayerStats from '../player/PlayerStats.js';
+import PlayerStats, { PROFESSIONS } from '../player/PlayerStats.js';
 import { mapInfo } from '../world/MapCatalog.js';
 import InventorySystem from '../items/InventorySystem.js';
 import { itemDefinition, RARITIES } from '../items/ItemCatalog.js';
@@ -29,7 +29,10 @@ const CharacterPanel = {
 
     const h=this.scale?.gameSize?.height??LAYOUT.height;
     this.tloPaneluPostaci=dodaj(this.add.rectangle(180, h/2, 356, h-4, 0x765638).setStrokeStyle(1, 0xb9956c));
-    this.postacGracza = PlayerStats.createCharacter('Evan Lestrange', 'wojownik');
+    // Tymczasowy wybór profesji przez adres URL, bez zmieniania istniejącego UI.
+    const requested = new URLSearchParams(window.location.search).get('profesja');
+    const profession = Object.hasOwn(PROFESSIONS, requested) ? requested : 'wojownik';
+    this.postacGracza = PlayerStats.createCharacter('Evan Lestrange', profession);
 
     // Kolejność jak w V3.1: nick i profesja, EXP, następnie HP, przed EQ.
     dodaj(this.add.rectangle(180, 18, 336, 26, 0x49301f).setStrokeStyle(1, 0xc5a477));

@@ -1,126 +1,59 @@
+import { itemDefinition } from '../items/ItemCatalog.js';
+
+// Robocze wartości startowe. Balans wysokich poziomów i EQ dopiero po symulacjach.
+const makeProfession = (id, name, weapons, attackRange, damageType, scaling, base, levelGrowth) => ({
+  id, name, weapons, attackRange, damageType, scaling,
+  baseStats: {
+    hp: 100, strength: 0, dexterity: 0, intelligence: 0,
+    mana: 0, energy: 0, armor: 0, magicResistance: 0, dodge: 0,
+    attackSpeed: 1, physicalDamage: 0, magicDamage: 0, block: 0,
+    criticalChance: 5, criticalMultiplier: 1.5,
+    physicalCriticalChance: 0, magicCriticalChance: 0,
+    physicalCriticalMultiplier: 0, magicCriticalMultiplier: 0,
+    ...base
+  },
+  levelGrowth
+});
 
 export const PROFESSIONS = {
-
-  // WOJOWNIK
-
-  wojownik: {
-    id: 'wojownik',
-    name: 'Wojownik',
-    weapons: ['miecz', 'topor', 'maczuga'],
-
-    baseStats: {
-      hp: 160,
-      strength: 14,
-      dexterity: 6,
-      intelligence: 4,
-      mana: 20,
-      energy: 100,
-      armor: 8,
-      magicResistance: 2,
-      dodge: 3,
-      attackSpeed: 0.8,
-      physicalDamage: 15,
-      magicDamage: 0,
-      criticalChance: 5,
-      criticalMultiplier: 1.5
-    },
-
-    levelGrowth: {
-      hp: 15,
-      strength: 3,
-      dexterity: 1,
-      intelligence: 0,
-      energy: 3
-    }
-  },
-
-  // ŁUCZNIK
-
-  lucznik: {
-    id: 'lucznik',
-    name: 'Łucznik',
-    weapons: ['luk', 'kusza'],
-
-    baseStats: {
-      hp: 110,
-      strength: 8,
-      dexterity: 15,
-      intelligence: 5,
-      mana: 35,
-      energy: 110,
-      armor: 4,
-      magicResistance: 3,
-      dodge: 12,
-      attackSpeed: 1.25,
-      physicalDamage: 12,
-      magicDamage: 0,
-      criticalChance: 5,
-      criticalMultiplier: 1.5
-    },
-
-    levelGrowth: {
-      hp: 10,
-      strength: 1,
-      dexterity: 3,
-      intelligence: 0,
-      energy: 5
-    }
-  },
-
-  // MAG
-
-  mag: {
-    id: 'mag',
-    name: 'Mag',
-    weapons: ['rozdzka', 'orb'],
-
-    baseStats: {
-      hp: 90,
-      strength: 4,
-      dexterity: 7,
-      intelligence: 16,
-      mana: 120,
-      energy: 80,
-      armor: 2,
-      magicResistance: 6,
-      dodge: 5,
-      attackSpeed: 0.9,
-      physicalDamage: 3,
-      magicDamage: 18,
-      criticalChance: 5,
-      criticalMultiplier: 1.5
-    },
-
-    levelGrowth: {
-      hp: 7,
-      strength: 0,
-      dexterity: 1,
-      intelligence: 3,
-      mana: 10
-    }
-  }
+  wojownik: makeProfession('wojownik', 'Wojownik', ['miecz','topor','maczuga','mlot'],
+    'melee', 'physical', { strength: 1 },
+    { hp: 120, strength: 12, dexterity: 5, intelligence: 3, energy: 100,
+      attackSpeed: 1, dodge: 2, physicalDamage: 15 },
+    { hp: 18, strength: 3, dexterity: 1 }),
+  paladyn: makeProfession('paladyn', 'Paladyn', ['miecz','mlot','maczuga'],
+    'melee', 'physical', { strength: 1 },
+    { hp: 140, strength: 10, dexterity: 4, intelligence: 8, mana: 60,
+      attackSpeed: 0.95, dodge: 1, physicalDamage: 12, magicDamage: 4 },
+    { hp: 22, strength: 2, intelligence: 2, mana: 2 }),
+  lucznik: makeProfession('lucznik', 'Łucznik', ['luk','kusza'],
+    'ranged', 'physical', { dexterity: 1 },
+    { hp: 90, strength: 4, dexterity: 12, intelligence: 3, energy: 100,
+      attackSpeed: 1.15, dodge: 5, physicalDamage: 14 },
+    { hp: 12, dexterity: 3 }),
+  mag: makeProfession('mag', 'Mag', ['rozdzka','laska','kostur'],
+    'ranged', 'magic', { intelligence: 1 },
+    { hp: 80, strength: 3, dexterity: 4, intelligence: 14, mana: 100,
+      attackSpeed: 1, dodge: 2, magicDamage: 20 },
+    { hp: 10, intelligence: 4, mana: 3 }),
+  skrytobojca: makeProfession('skrytobojca', 'Skrytobójca', ['lekki_miecz','sztylet'],
+    'melee', 'physical', { strength: 0.4, dexterity: 0.6 },
+    { hp: 90, strength: 8, dexterity: 12, intelligence: 3, energy: 100,
+      attackSpeed: 1.2, dodge: 6, physicalDamage: 14 },
+    { hp: 12, strength: 2, dexterity: 3 })
 };
 
-// ==================================================
-// BONUSY EKWIPUNKU I UMIEJĘTNOŚCI
-// ==================================================
-
-const createEmptyBonuses = () => ({
-  hp: 0,
-  strength: 0,
-  dexterity: 0,
-  intelligence: 0,
-  mana: 0,
-  energy: 0,
-  armor: 0,
-  magicResistance: 0,
-  dodge: 0,
-  attackSpeed: 0,
-  physicalDamage: 0,
-  magicDamage: 0,
-  criticalChance: 0,
-  criticalMultiplier: 0
-});
+// Rodzina broni, a nie liczba rąk, decyduje o skalowaniu atrybutu.
+const WEAPON_SCALING = {
+  sword: { strength: 1 }, axe: { strength: 1 }, club: { strength: 1 },
+  hammer: { strength: 1 }, dagger: { strength: 0.4, dexterity: 0.6 },
+  lightSword: { strength: 0.6, dexterity: 0.4 },
+  bow: { dexterity: 1 }, crossbow: { dexterity: 1 },
+  wand: { intelligence: 1 }, staff: { intelligence: 1 }
+};
+const createEmptyBonuses = () => Object.fromEntries(
+  Object.keys(PROFESSIONS.wojownik.baseStats).map(key => [key, 0])
+);
 
 // ==================================================
 // DOŚWIADCZENIE
@@ -221,69 +154,41 @@ const PlayerStats = {
 
     });
 
-    // Przyrost atrybutów względem poziomu startowego
-
-    const extraStrength =
-      stats.strength - profession.baseStats.strength;
-
-    const extraDexterity =
-      stats.dexterity - profession.baseStats.dexterity;
-
-    const extraIntelligence =
-      stats.intelligence - profession.baseStats.intelligence;
-
-    // SIŁA
-
-    stats.hp += extraStrength * 2;
-
-    if (character.profession === 'wojownik') {
-      stats.physicalDamage += extraStrength;
+    // Bonus do ataku z atrybutów (wartości bazowe 1 lvl już zawiera atak bazowy).
+    const main = itemDefinition(character.equipment?.weaponRight);
+    const scaling = WEAPON_SCALING[main?.weaponFamily] ?? profession.scaling;
+    const bonus = Object.entries(scaling).reduce((sum, [key, factor]) =>
+      sum + (stats[key] - profession.baseStats[key]) * factor, 0);
+    if (profession.damageType === 'magic') stats.magicDamage += bonus;
+    else stats.physicalDamage += bonus;
+    // Paladyn zachowuje potencjał magiczny dla przyszłych umiejętności mieszanych.
+    if (character.profession === 'paladyn') {
+      stats.magicDamage += stats.intelligence - profession.baseStats.intelligence;
     }
 
-    // ZRĘCZNOŚĆ
-
-    stats.dodge += extraDexterity * 0.2;
-    stats.attackSpeed += extraDexterity * 0.01;
-
-    if (character.profession === 'lucznik') {
-      stats.physicalDamage += extraDexterity;
+    // Statystyki procentowe: wartości w punktach procentowych (np. 5 = 5%).
+    // Ogólny krytyk ze starszego EQ trafia do obu typów; bonus specjalistyczny
+    // dodawany jest tylko do właściwego typu. Mnożnik 1.5 + 0.05 = 1.55.
+    const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+    for (const key of ['hp', 'mana', 'energy']) {
+      stats[key] = Math.max(key === 'hp' ? 1 : 0, Math.round(stats[key]));
     }
-
-    // INTELIGENCJA
-
-    stats.mana += extraIntelligence * 2;
-
-    if (character.profession === 'mag') {
-      stats.magicDamage += extraIntelligence;
+    for (const key of ['physicalDamage', 'magicDamage', 'armor', 'magicResistance']) {
+      stats[key] = Math.max(0, stats[key]);
     }
-
-    // OGRANICZENIA STATYSTYK
-
-    stats.hp = Math.max(1, Math.round(stats.hp));
-    stats.mana = Math.max(0, Math.round(stats.mana));
-    stats.energy = Math.max(0, Math.round(stats.energy));
-
-    stats.physicalDamage = Math.max(0, stats.physicalDamage);
-    stats.magicDamage = Math.max(0, stats.magicDamage);
-
-    stats.armor = Math.max(0, stats.armor);
-    stats.magicResistance = Math.max(0, stats.magicResistance);
-
-    stats.dodge = Math.min(100, Math.max(0, stats.dodge));
-    stats.criticalChance = Math.min(
-      100,
-      Math.max(0, stats.criticalChance)
-    );
-
-    stats.attackSpeed = Math.max(
-      0.1,
-      Number(stats.attackSpeed.toFixed(2))
-    );
-
-    stats.criticalMultiplier = Math.max(
-      1,
-      stats.criticalMultiplier
-    );
+    stats.dodge = clamp(stats.dodge, 0, 50);
+    const shield = itemDefinition(character.equipment?.weaponLeft)?.offhandKind === 'shield';
+    stats.block = shield ? clamp(stats.block, 0, 40) : 0;
+    stats.attackSpeed = Math.max(0.1, Number(stats.attackSpeed.toFixed(2)));
+    for (const type of ['physical', 'magic']) {
+      stats[type + 'CriticalChance'] = clamp(
+        stats.criticalChance + stats[type + 'CriticalChance'], 0, 50);
+      stats[type + 'CriticalMultiplier'] = Math.max(1,
+        stats.criticalMultiplier + stats[type + 'CriticalMultiplier']);
+    }
+    // Zgodność z istniejącym panelem pokazującym jeden rodzaj krytyka.
+    stats.criticalChance = stats[profession.damageType + 'CriticalChance'];
+    stats.criticalMultiplier = stats[profession.damageType + 'CriticalMultiplier'];
 
     return stats;
   },
@@ -384,7 +289,7 @@ const PlayerStats = {
       // Punkty do samodzielnego rozdania
 
       character.statPoints += 3;
-      character.skillPoints = (character.skillPoints || 0) + 1;
+      if (character.level >= 15) character.skillPoints = (character.skillPoints || 0) + 1;
 
       // Automatyczny rozwój profesji
 
