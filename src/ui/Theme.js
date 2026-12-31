@@ -101,7 +101,7 @@ export const Theme = {
     return true;
   }
 };
-export const LAYOUT = Object.freeze({width:1280,height:600,panel:360,chatTop:380,chatBottom:594,statsX:10,statsW:126,statsEnd:334,extraRow:19,extraCount:12});
+export const LAYOUT = Object.freeze({width:1280,height:600,panel:360,mapNameRow:16,chatTop:396,chatBottom:594,statsX:10,statsW:126,statsEnd:350,extraRow:19,extraCount:12});
 
 // Preserve tile aspect ratio. Only fullscreen can add logical rows.
 export function fullscreenHeight(width,height,fullscreen){

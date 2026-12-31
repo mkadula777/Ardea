@@ -5,7 +5,7 @@ const QuestJournal = {
 
   pokazDziennikZadan() {
 
-    if (this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
+    if (this.worldMapOpen || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
 
     this.journalOpen = true;
     this.zatrzymajRuch();

@@ -28,6 +28,12 @@ const NPC = {
     const ramka = this.add.graphics();
 
     npc.imie = imie;
+    npc.mapKey = this.currentMapKey;
+    (this.npcRegistry??=[]).push(npc);
+    npc.once('destroy',()=>{
+      const index=this.npcRegistry.indexOf(npc);
+      if(index>=0)this.npcRegistry.splice(index,1);
+    });
     npc.nazwaEtykieta = nazwa;
     npc.ramkaEtykiety = ramka;
 

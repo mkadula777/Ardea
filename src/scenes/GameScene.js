@@ -9,6 +9,8 @@ import UI from '../ui/UI.js';
 import CharacterPanel from '../ui/CharacterPanel.js';
 import GraphicsSettings from '../ui/GraphicsSettings.js';
 import ChatPanel from '../ui/ChatPanel.js';
+import MapPanel from '../ui/MapPanel.js';
+import { attachTilesets } from '../world/MapCatalog.js';
 import MonsterData from '../monsters/MonsterData.js';
 import CombatManager from '../combat/CombatManager.js';
 
@@ -36,6 +38,11 @@ class GameScene extends Phaser.Scene {
     this.obstacleRects = [];
 
     this.potwory = [];
+    this.npcRegistry = [];
+    // Docelowo aktualizuje to transport multiplayer; wpis ma mapKey i obiekt albo x/y.
+    this.inniGracze = new Map();
+    this.worldMapOpen = false;
+    this.mapPanel = null;
     this.combat = null;
     this.combatPanel = null;
     this.celPotwora = null;
@@ -59,7 +66,6 @@ class GameScene extends Phaser.Scene {
 
     this.nazwaWilka = null;
     this.ramkaWilka = null;
-    this.titleText = null;
 
     this.przejscieMapa1 = null;
     this.przejscieMapa2 = null;
@@ -171,6 +177,7 @@ class GameScene extends Phaser.Scene {
 
     // Zachowujemy pola używane przez nawigację oraz dodajemy dane do walki.
     daneWilka.obiekt = this.wilk;
+    daneWilka.mapKey = this.currentMapKey;
     daneWilka.aktywny = true;
     this.potwory.push(daneWilka);
     this.wilk.setInteractive({ useHandCursor: true });
@@ -221,7 +228,7 @@ class GameScene extends Phaser.Scene {
     this.starzec.setInteractive({ useHandCursor: true });
 
     this.starzec.on('pointerdown', () => {
-      if (this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
+      if (this.worldMapOpen || this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
 
       this.celPotwora = null;
       this.sterowanieReczne = false;
@@ -233,7 +240,7 @@ class GameScene extends Phaser.Scene {
 
     // Kliknięcie potwora rozpoczyna podejście; pozostałe kliknięcia służą do ruchu.
     this.input.on('pointerdown', (pointer, currentlyOver) => {
-      if (this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
+      if (this.worldMapOpen || this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
       const kamera = this.cameras.main;
       if (pointer.x < kamera.x || pointer.x >= kamera.x + kamera.width ||
           pointer.y < kamera.y || pointer.y >= kamera.y + kamera.height) return;
@@ -257,25 +264,10 @@ class GameScene extends Phaser.Scene {
       this.ustawCel(punkt.x, punkt.y);
     });
 
-    this.titleText = this.add.text(
-      220,
-      20,
-      'Mapa 001',
-      {
-        fontSize: '16px',
-        fontFamily: 'Georgia, serif',
-        color: '#fff0bd',
-        backgroundColor: '#211a12',
-        padding: { x: 8, y: 4 }
-      }
-    );
-
-    this.titleText.setScrollFactor(0).setOrigin(.5,0);
-    this.titleText.setDepth(10000);
-
     this.utworzPanelPostaci();
     this.inicjalizujUstawieniaGrafiki();
     this.chatPanel = new ChatPanel(this);
+    this.mapPanel = new MapPanel(this,this.chatPanel.root);
   }
 
   // =====================================================
@@ -285,33 +277,7 @@ class GameScene extends Phaser.Scene {
   utworzWarstwyMapy(map) {
     this.mapLayers = [];
 
-    let tilesets = [];
-
-    if (this.currentMapKey === 'mapa001') {
-      const lasTileset = map.addTilesetImage(
-        'rpg marker las',
-        'tiles_las'
-      );
-
-      const choinkiTileset = map.addTilesetImage(
-        'choinki trawa',
-        'tiles_choinki'
-      );
-
-      tilesets = [lasTileset, choinkiTileset].filter(Boolean);
-    } else {
-      const choinkiTileset = map.addTilesetImage(
-        'choinki trawa',
-        'tiles_choinki'
-      );
-
-      const miastoTileset = map.addTilesetImage(
-        'miasto',
-        'tiles_miasto'
-      );
-
-      tilesets = [choinkiTileset, miastoTileset].filter(Boolean);
-    }
+    const tilesets = attachTilesets(map,this.currentMapKey);
 
     console.log('Warstwy mapy:', map.layers.map(layer => layer.name));
     console.log('Rozpoznane tilesety:', tilesets.length);
@@ -590,7 +556,7 @@ class GameScene extends Phaser.Scene {
       this.player,
       this.przejscieStrefa,
       () => {
-        if (this.transitionInProgress || this.combatPanel) return;
+        if (this.transitionInProgress || this.combatPanel || this.worldMapOpen) return;
 
         this.transitionInProgress = true;
 
@@ -797,9 +763,8 @@ class GameScene extends Phaser.Scene {
     this.mapaNawigacji = map;
     this.zbudujSiatkeNawigacji(map);
 
-    this.titleText.setText('Mapa 002');
-
     this.cameras.main.centerOn(this.player.x, this.player.y);
+    this.mapPanel?.onMapChanged();
 
     this.transitionInProgress = false;
 
@@ -875,9 +840,8 @@ class GameScene extends Phaser.Scene {
     this.mapaNawigacji = map;
     this.zbudujSiatkeNawigacji(map);
 
-    this.titleText.setText('Mapa 001');
-
     this.cameras.main.centerOn(this.player.x, this.player.y);
+    this.mapPanel?.onMapChanged();
 
     this.transitionInProgress = false;
 
@@ -911,7 +875,13 @@ class GameScene extends Phaser.Scene {
   update(time, delta) {
     this.dopasujRozmiarOkna(time);
     this.aktualizujRespawnPotworow();
+    this.mapPanel?.update(time);
     if (this.aktualizujWalke()) return;
+    if (this.worldMapOpen) {
+      this.player.setVelocity(0,0);
+      this.player.anims.stop();
+      return;
+    }
     if (this.chatTyping) return;
     const k = this.keys;
     if (this.dialogOpen || this.journalOpen || this.ustawieniaOtwarte || this.menuNPC) {

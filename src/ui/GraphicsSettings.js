@@ -42,8 +42,6 @@ const GraphicsSettings = {
       this.events.off(Phaser.Scenes.Events.ADDED_TO_SCENE, tylkoSwiat);
     });
 
-    Theme.track(this.titleText);
-    this.przeniesDoKamery(this.titleText, this.kameraInterfejsu);
     this.zastosujUstawieniaGrafiki();
   },
 
@@ -177,10 +175,7 @@ const GraphicsSettings = {
     for(const element of [...(this.elementyUstawien||[]),...(this.dziennikElementy||[]),...(this.dialogNPC||[])])this.ustawElementOkna(element);
     // Zoom kamery UI odbywa się wokół środka ekranu.
     this.chatPanel?.sync();
-    this.titleText.setPosition(
-      width / 2 + lewy / (2 * skala),
-      height / 2 + (12 - height / 2) / skala
-    );
+    this.mapPanel?.sync();
   },
 
   zmienUstawieniaGrafiki(mapa, interfejs) {
@@ -200,7 +195,7 @@ const GraphicsSettings = {
   },
 
   pokazUstawieniaGrafiki() {
-    if (this.combatPanel || this.ustawieniaOtwarte || this.dialogOpen || this.menuNPC || this.journalOpen) return;
+    if (this.worldMapOpen || this.combatPanel || this.ustawieniaOtwarte || this.dialogOpen || this.menuNPC || this.journalOpen) return;
     this.ustawieniaOtwarte = true;
     this.zatrzymajRuch();
     this.sterowanieReczne = false;

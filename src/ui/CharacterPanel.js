@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { Theme, LAYOUT } from './Theme.js';
 import PlayerStats from '../player/PlayerStats.js';
+import { mapInfo } from '../world/MapCatalog.js';
 
 const CharacterPanel = {
   utworzPanelPostaci() {
@@ -35,6 +36,12 @@ const CharacterPanel = {
     this.pasekEXPPostaci = this.dodajPasekPostaci(180, 52, 'Doświadczenie', 0, 100, 0xc5a052, dodaj);
     this.pasekHPPostaci = this.dodajPasekPostaci(180, 80, 'Punkty życia', 0, 100, 0xa63832, dodaj);
 
+    // Nazwa lokacji pozostaje na panelu również podczas walki i mapy świata.
+    const przesuniecie=LAYOUT.mapNameRow;
+    dodaj(this.add.rectangle(180,115,336,14,0x493628).setStrokeStyle(1,0xb9956c));
+    this.tekstNazwyMapy=this.dodajTekstPostaci(180,115,'',11,'#fff0bd',true,dodaj);
+    this.aktualizujNazweMapy(mapInfo(this.currentMapKey||'mapa001',this.currentMap).name);
+
     // Dwa środkowe sloty są symetryczne (odstęp 4 px). Wszystkie 38x38.
     [
       [73, 130, 'H', 'Hełm', 'helmet'],
@@ -45,7 +52,7 @@ const CharacterPanel = {
       [115, 214, 'B', 'Broń prawa', 'weaponRight'],
       [73, 256, 'B', 'Buty', 'boots'],
       [115, 256, '✦', 'Błogosławieństwo', 'blessing']
-    ].forEach(([x, y, symbol, nazwa, key]) => this.dodajSlotPostaci(x, y, symbol, nazwa, dodaj, key));
+    ].forEach(([x, y, symbol, nazwa, key]) => this.dodajSlotPostaci(x, y+przesuniecie, symbol, nazwa, dodaj, key));
 
     this.ekwipunekStrony = [Array(36).fill(null), Array(36).fill(null)];
     this.aktywnaStronaEkwipunku = 0;
@@ -53,18 +60,18 @@ const CharacterPanel = {
     this.przyciskiZakladekEkwipunku = [];
 
     // Złoto i obie zakładki nad pełną torbą 6×6.
-    dodaj(this.add.rectangle(246, 122, 192, 22, 0x493628).setStrokeStyle(1,0xb9956c));
-    dodaj(this.add.circle(162,122,6,0xc9a047).setStrokeStyle(1,0x80613a));
-    this.tekstZlota = dodaj(this.add.text(173,122,'0',{fontFamily:'Georgia, serif',fontSize:'13px',fontStyle:'bold',color:'#d9b45d'}).setOrigin(0,.5));
+    dodaj(this.add.rectangle(246, 122+przesuniecie, 192, 22, 0x493628).setStrokeStyle(1,0xb9956c));
+    dodaj(this.add.circle(162,122+przesuniecie,6,0xc9a047).setStrokeStyle(1,0x80613a));
+    this.tekstZlota = dodaj(this.add.text(173,122+przesuniecie,'0',{fontFamily:'Georgia, serif',fontSize:'13px',fontStyle:'bold',color:'#d9b45d'}).setOrigin(0,.5));
     [0, 1].forEach(numer => {
       const x = 299+numer*28;
-      const tlo = dodaj(this.add.rectangle(x, 122, 24, 18, 0x493628).setStrokeStyle(1, 0xc5a477));
-      const napis = this.dodajTekstPostaci(x, 122, String(numer+1), 12, '#fff0bd', true, dodaj);
+      const tlo = dodaj(this.add.rectangle(x, 122+przesuniecie, 24, 18, 0x493628).setStrokeStyle(1, 0xc5a477));
+      const napis = this.dodajTekstPostaci(x, 122+przesuniecie, String(numer+1), 12, '#fff0bd', true, dodaj);
       tlo.setInteractive({ useHandCursor: true });
       tlo.on('pointerdown', (p,x,y,event) => {event.stopPropagation();this.ustawStroneEkwipunku(numer);});
       this.przyciskiZakladekEkwipunku.push({ tlo, napis });
     });
-    const rozmiar=32, startX=150, startY=136;
+    const rozmiar=32, startX=150, startY=136+przesuniecie;
     for (let strona=0;strona<2;strona++){
       for(let indeks=0;indeks<36;indeks++){
         const x=startX+(indeks%6)*rozmiar+16, y=startY+Math.floor(indeks/6)*rozmiar+16;
@@ -80,6 +87,13 @@ const CharacterPanel = {
     this.utworzMenuLewegoPanelu();
     this.ustawStroneEkwipunku(0);
     this.odswiezPanelPostaci();
+  },
+
+  aktualizujNazweMapy(name) {
+    if(!this.tekstNazwyMapy)return;
+    const label=this.tekstNazwyMapy;
+    label.setText(name).setScale(1);
+    if(label.width>326)label.setScale(326/label.width);
   },
 
   odswiezPanelPostaci() {
@@ -110,16 +124,16 @@ const CharacterPanel = {
       this.add.text(x, y, value, {
         fontFamily: 'Georgia, serif', fontSize: size + 'px', color: '#fff0bd'
       }).setOrigin(originX, .5), depth);
-    const naglowek = pole(this.add.rectangle(73,284,126,16,0x493628).setStrokeStyle(1,0xc5a477).setInteractive({useHandCursor:true}),15103);
+    const naglowek = pole(this.add.rectangle(73,284+LAYOUT.mapNameRow,126,16,0x493628).setStrokeStyle(1,0xc5a477).setInteractive({useHandCursor:true}),15103);
     this.przyciskStatystyk = naglowek;
-    this.naglowekStatystyk = tekst(73,284,'STATYSTYKI ▾',10,.5,15104);
+    this.naglowekStatystyk = tekst(73,284+LAYOUT.mapNameRow,'STATYSTYKI ▾',10,.5,15104);
     naglowek.on('pointerdown',(p,x,y,event)=>{
       event.stopPropagation();
       this.zmienWidocznoscStatystyk(!this.statystykiRozwiniete);
     });
     const podst=['Atak fiz.','Atak mag.','Szybkość ataku'];
     const extra=['Pancerz','Panc. magiczny','Unik','Krytyk','Siła','Zręczność','Inteligencja','HP','Mana','Energia','Blok','Punkty stat.'];
-    const startY=292,rowH=14;
+    const startY=292+LAYOUT.mapNameRow,rowH=14;
     pole(this.add.rectangle(73,startY+21,126,42,0x62462e).setStrokeStyle(1,0xb9956c));
     podst.forEach((label,i)=>{
       tekst(14,startY+i*rowH+7,label,10);
@@ -275,7 +289,7 @@ const CharacterPanel = {
       ['Opcje',()=>this.pokazUstawieniaGrafiki()]
     ];
     items.forEach(([label,action],i)=>{
-      const x=44+i*68,y=358;
+      const x=44+i*68,y=358+LAYOUT.mapNameRow;
       const bg=dodaj(this.add.rectangle(x,y,64,32,action?0x8c6948:0x493628).setStrokeStyle(1,0xb9956c));
       this.dodajTekstPostaci(x,y,label,11,'#fff0bd',true,dodaj).setAlpha(action?1:.64);
       if(action){
