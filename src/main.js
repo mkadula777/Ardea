@@ -1,22 +1,29 @@
 
 import Phaser from 'phaser';
+import { Theme, LAYOUT } from './ui/Theme.js';
+import { measureViewport } from './ui/Viewport.js';
 import GameScene from './scenes/GameScene.js';
 
+Theme.applyDOM();
+const initialSize = measureViewport() || LAYOUT;
 const config = {
   type: Phaser.AUTO,
-  width: 1280,
-  height: 720,
+  width: initialSize.width,
+  height: initialSize.height,
   parent: 'game-surface',
   backgroundColor: '#211a12',
-  pixelArt: true,
+  // Fonty i przeskalowanie canvasu są wygładzone; tekstury mapy mają osobny filtr NEAREST.
+  pixelArt: false,
+  antialias: true,
+  antialiasGL: true,
   roundPixels: true,
 
   scale: {
     mode: Phaser.Scale.FIT,
     fullscreenTarget: 'game',
     autoCenter: Phaser.Scale.CENTER_BOTH,
-    width: 1280,
-    height: 720
+    width: initialSize.width,
+    height: initialSize.height
   },
 
   physics: {
@@ -29,9 +36,4 @@ const config = {
   scene: GameScene
 };
 
-const game = new Phaser.Game(config);
-
-// Ramka znajduje się wokół canvasu, a nie na jego zawartości.
-game.events.once(Phaser.Core.Events.READY, () => {
-  game.canvas.style.imageRendering = 'pixelated';
-});
+new Phaser.Game(config);

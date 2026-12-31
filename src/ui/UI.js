@@ -36,7 +36,7 @@ const UI = {
 
     const napis = this.add.text(menuX + 15, menuY + 9, 'Rozmawiaj', {
       fontSize: '18px',
-      color: '#ffffff'
+      color: '#fff0bd'
     });
 
     napis.setScrollFactor(0);
@@ -50,7 +50,7 @@ const UI = {
 
     tlo.on('pointerout', () => {
       tlo.setFillStyle(0x222222, 0.97);
-      napis.setColor('#ffffff');
+      napis.setColor('#fff0bd');
     });
 
     tlo.on('pointerdown', (pointer, localX, localY, event) => {
@@ -140,7 +140,7 @@ const UI = {
 
     imie.setScrollFactor(0);
     imie.setDepth(13001);
-    this.przeniesNaInterfejs(imie, 280, 120);
+    this.przeniesDoOkna(imie, 'dialog');
 
     const tekst = this.add.text(55, 431, wezel.tekst, {
       fontFamily: 'Georgia, serif',
@@ -152,7 +152,7 @@ const UI = {
 
     tekst.setScrollFactor(0);
     tekst.setDepth(13001);
-    this.przeniesNaInterfejs(tekst, 280, 120);
+    this.przeniesDoOkna(tekst, 'dialog');
 
     this.dialogNPC.push(imie, tekst);
 
@@ -160,7 +160,7 @@ const UI = {
       this.dodajOdpowiedzDialogu(
         45,
         486 + indeks * 34,
-        710,
+        750,
         29,
         indeks + 1,
         odpowiedz.tekst,
@@ -199,7 +199,7 @@ const UI = {
     tlo.setStrokeStyle(2, 0xc6a45c);
     tlo.setScrollFactor(0);
     tlo.setDepth(13000);
-    this.przeniesNaInterfejs(tlo, 280, 120);
+    this.przeniesDoOkna(tlo, 'dialog');
 
     this.dialogNPC.push(tlo);
 
@@ -209,7 +209,7 @@ const UI = {
 
     ozdobnaLinia.setScrollFactor(0);
     ozdobnaLinia.setDepth(13001);
-    this.przeniesNaInterfejs(ozdobnaLinia, 280, 120);
+    this.przeniesDoOkna(ozdobnaLinia, 'dialog');
 
     this.dialogNPC.push(ozdobnaLinia);
   },
@@ -225,7 +225,7 @@ const UI = {
     tlo.setStrokeStyle(1, 0x80613a);
     tlo.setScrollFactor(0);
     tlo.setDepth(13002);
-    this.przeniesNaInterfejs(tlo, 280, 120);
+    this.przeniesDoOkna(tlo, 'dialog');
 
     tlo.setInteractive(
       new Phaser.Geom.Rectangle(0, 0, szerokosc, wysokosc),
@@ -240,7 +240,7 @@ const UI = {
 
     tekst.setScrollFactor(0);
     tekst.setDepth(13003);
-    this.przeniesNaInterfejs(tekst, 280, 120);
+    this.przeniesDoOkna(tekst, 'dialog');
 
     tlo.on('pointerover', () => {
       tlo.setFillStyle(0x665033, 1);
@@ -267,20 +267,20 @@ const UI = {
     const tekst = this.add.text(55, 431, wiadomosc, {
       fontFamily: 'Georgia, serif',
       fontSize: '17px',
-      color: '#ffffff',
+      color: '#fff0bd',
       wordWrap: { width: 740 }
     });
 
     tekst.setScrollFactor(0);
     tekst.setDepth(13001);
-    this.przeniesNaInterfejs(tekst, 280, 120);
+    this.przeniesDoOkna(tekst, 'dialog');
 
     this.dialogNPC.push(tekst);
 
     this.dodajOdpowiedzDialogu(
       45,
       520,
-      710,
+      750,
       29,
       1,
       'Zakończ rozmowę.',

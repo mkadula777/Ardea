@@ -1,3 +1,4 @@
+import { LAYOUT, Theme } from './Theme.js';
 // Stały czat HTML w obrębie canvasu. Funkcjonalny lokalnie, bez połączenia z serwerem.
 export default class ChatPanel {
   constructor(scene) {
@@ -14,39 +15,39 @@ export default class ChatPanel {
       return o;
     };
     this.root=node('div','ardea-overlay');
-    this.root.style.cssText='position:absolute;width:1280px;height:720px;transform-origin:top left;pointer-events:none;z-index:10;';
+    this.root.style.cssText='position:absolute;width:1280px;height:600px;transform-origin:top left;pointer-events:none;z-index:10;';
     this.mapFrame=node('div','ardea-map-frame');
-    this.mapFrame.style.cssText='position:absolute;top:3px;height:714px;box-sizing:border-box;border:2px solid #b9956c;pointer-events:none;';
+    this.mapFrame.style.cssText='position:absolute;top:0;height:600px;box-sizing:border-box;border:0;border-left:2px solid var(--ardea-slotBorder);pointer-events:none;';
     this.frame=node('div','ardea-outer-frame');
-    this.frame.style.cssText='position:absolute;inset:-10px;box-sizing:border-box;border:10px solid #49301f;box-shadow:inset 0 0 0 1px #b9956c;pointer-events:none;z-index:2;';
+    this.frame.style.cssText='position:absolute;inset:-14px;box-sizing:border-box;border:14px solid var(--ardea-frame);box-shadow:inset 0 0 0 1px var(--ardea-border),0 0 0 1px var(--ardea-border),0 2px 6px rgba(0,0,0,.24);pointer-events:none;z-index:2;';
     this.chat=node('section','ardea-chat');
     this.chat.setAttribute('aria-label','Czat gry');
-    this.chat.style.cssText='position:absolute;right:5px;bottom:5px;width:195px;height:283px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;padding:6px;border:2px solid #b9956c;background:#241b14;color:#f1ddba;font:12px Georgia,serif;pointer-events:auto;';
+    this.chat.style.cssText='position:absolute;left:10px;top:380px;width:340px;height:214px;transform-origin:top left;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid var(--ardea-border);border-radius:3px;background:var(--ardea-panel);color:var(--ardea-text);font:12px Arial,sans-serif;pointer-events:auto;';
     const title=node('div','', 'CZAT');
-    title.style.cssText='text-align:center;font-size:15px;font-weight:bold;color:#ffe4ae;';
+    title.style.cssText='text-align:center;font-size:15px;font-weight:600;color:var(--ardea-accent);';
     this.tabs=node('div','');
     this.tabs.style.cssText='display:flex;flex-wrap:wrap;gap:3px;';
     this.buttons=new Map();
     for(const channel of this.channels){
       const b=node('button','',channel);
       b.type='button';
-      b.style.cssText='flex:1 0 auto;padding:3px 4px;font:11px Georgia,serif;cursor:pointer;color:#f1ddba;background:#493628;border:1px solid #92704c;';
+      b.style.cssText='flex:1 0 auto;padding:3px 4px;font:11px Arial,sans-serif;cursor:pointer;color:var(--ardea-text);background:var(--ardea-button);border:1px solid var(--ardea-border);border-radius:2px;';
       b.addEventListener('click',()=>{this.channel=channel;this.render(true);this.releaseTyping();});
       this.buttons.set(channel,b);this.tabs.append(b);
     }
     this.messages=node('div','');
     this.messages.setAttribute('role','log');
     this.messages.setAttribute('aria-live','polite');
-    this.messages.style.cssText='flex:1;min-height:0;overflow-y:auto;overflow-wrap:anywhere;line-height:1.35;padding:3px;background:#1a1510;border:1px solid #6b543b;scrollbar-color:#987044 #251b13;';
+    this.messages.style.cssText='flex:1;min-height:0;overflow-y:auto;overflow-wrap:anywhere;line-height:1.35;padding:3px;background:var(--ardea-inset);border:1px solid var(--ardea-border);scrollbar-color:var(--ardea-active) var(--ardea-inset);';
     const form=node('form','');
     form.style.cssText='display:flex;gap:3px;min-width:0;margin:0;';
     this.input=node('input','');
     this.input.type='text';this.input.maxLength=200;
     this.input.autocomplete='off';this.input.placeholder='Napisz…';
     this.input.setAttribute('aria-label','Wiadomość czatu');
-    this.input.style.cssText='width:0;flex:1;min-width:0;box-sizing:border-box;padding:5px 4px;font:12px Arial,sans-serif;background:#3d2c20;color:#fff4dc;border:1px solid #b9956c;outline-color:#e6c58e;';
+    this.input.style.cssText='width:0;flex:1;min-width:0;box-sizing:border-box;padding:5px 4px;font:12px Arial,sans-serif;background:var(--ardea-surface);color:var(--ardea-text);border:1px solid var(--ardea-border);outline-color:var(--ardea-border);';
     const send=node('button','','Wyślij');send.type='submit';
-    send.style.cssText='padding:3px 5px;font:11px Georgia,serif;color:#fff0bd;background:#765638;border:1px solid #b9956c;cursor:pointer;';
+    send.style.cssText='padding:3px 5px;font:11px Arial,sans-serif;color:var(--ardea-text);background:var(--ardea-button);border:1px solid var(--ardea-border);cursor:pointer;';
     form.append(this.input,send);
     this.chat.append(title,this.tabs,this.messages,form);
     this.root.append(this.mapFrame,this.chat,this.frame);this.game.append(this.root);
@@ -73,12 +74,17 @@ export default class ChatPanel {
     };
     window.addEventListener('keydown',this.keyHandler,true);
     window.addEventListener('keyup',this.keyHandler,true);
-    this.syncHandler=()=>this.sync();
+    this.syncHandler=()=>{
+      if(this.pendingSync!=null)return;
+      this.pendingSync=window.requestAnimationFrame(()=>{
+        this.pendingSync=null;this.sync();
+      });
+    };
     scene.scale.on('resize',this.syncHandler);
     window.addEventListener('resize',this.syncHandler);
     document.addEventListener('fullscreenchange',this.syncHandler);
     this.observer=new ResizeObserver(this.syncHandler);
-    this.observer.observe(scene.game.canvas);
+    // Wymiary rodzica, nie własne przekształcenia nakładki.
     this.observer.observe(this.game);
     this.sync();
     scene.events.once('shutdown',()=>this.destroy());
@@ -121,7 +127,7 @@ export default class ChatPanel {
   render(follow=false){
     for(const [name,b] of this.buttons){
       const active=name===this.channel;
-      b.style.background=active?'#987044':'#493628';b.setAttribute('aria-pressed',String(active));
+      b.style.background=active?'var(--ardea-active)':'var(--ardea-button)';b.setAttribute('aria-pressed',String(active));
     }
     this.messages.replaceChildren();
     for(const row of this.history){
@@ -129,29 +135,58 @@ export default class ChatPanel {
       const line=document.createElement('div');
       line.style.marginBottom='4px';
       const n=document.createElement('strong');
-      n.style.color=row.channel==='System'?'#d9b477':'#a9d68e';
+      n.style.color=row.channel==='System'?'var(--ardea-accent)':'var(--ardea-text)';
       n.textContent=(row.channel==='System'?'': '['+row.channel+'] ')+row.nick+': ';
       line.append(n,document.createTextNode(row.body));
       this.messages.append(line);
     }
     if(follow)this.messages.scrollTop=this.messages.scrollHeight;
   }
+  ustawWidocznosc(){
+    const s=this.scene;
+    const modal=s.dialogOpen?'dialog':s.journalOpen?'dziennik':s.ustawieniaOtwarte?'ustawienia':null;
+    const hidden=Boolean(modal && s.geometriaOkna?.(modal).overlap);
+    const visibility=hidden?'hidden':'visible';
+    if(this.chat.style.visibility!==visibility){
+      if(hidden && s.chatTyping)this.releaseTyping();
+      this.chat.style.visibility=visibility;
+    }
+  }
   sync(){
     const canvas=this.scene.game.canvas.getBoundingClientRect();
     const parent=this.game.getBoundingClientRect();
+    const map=this.scene.cameras.main;
+    const size=this.scene.scale?.gameSize;
+    const width=size?.width??LAYOUT.width,height=size?.height??LAYOUT.height;
+    const pc=this.scene.kameraPostaci;
+    if(canvas.width<=0||canvas.height<=0||!pc)return;
+    const scale=pc.zoom;
+    const key=[canvas.left-parent.left,canvas.top-parent.top,canvas.width,canvas.height,
+      width,height,map.x,map.width,pc.y,scale,this.scene.statystykiRozwiniete].join(':');
+    this.ustawWidocznosc();
+    if(key===this.lastGeometry)return;
+    this.lastGeometry=key;
     this.root.style.left=(canvas.left-parent.left)+'px';
     this.root.style.top=(canvas.top-parent.top)+'px';
-    this.root.style.transform='scale('+(canvas.width/1280)+','+(canvas.height/720)+')';
-    const map=this.scene.cameras.main;
-    const right=1280-map.x-map.width;
-    this.chat.style.width=Math.max(100,right-7)+'px';
+    this.root.style.width=width+'px';
+    this.root.style.height=height+'px';
+    this.root.style.transform='scale('+(canvas.width/width)+','+(canvas.height/height)+')';
+    this.chat.style.height=(height-LAYOUT.chatTop-6)+'px';
+    this.mapFrame.style.height=height+'px';
+    this.chat.style.left=10*scale+'px';
+    this.chat.style.top=pc.y+LAYOUT.chatTop*scale+'px';
+    this.chat.style.transform='scale('+scale+')';
+    // Phaser rysuje rozwinięcie pod DOM czatu: wycinamy tylko zasłoniętą część.
+    const cut=Math.min(height-LAYOUT.chatTop-6, Math.max(0,LAYOUT.statsEnd+LAYOUT.extraRow*LAYOUT.extraCount-LAYOUT.chatTop));
+    this.chat.style.clipPath=this.scene.statystykiRozwiniete?'polygon(126px 0,100% 0,100% 100%,0 100%,0 '+cut+'px,126px '+cut+'px)':'none';
     this.mapFrame.style.left=map.x+'px';
-    this.mapFrame.style.width=(this.inCombat?1280-map.x-4:map.width)+'px';
+    this.mapFrame.style.width=map.width+'px';
   }
   setCombat(active){
     this.inCombat=active;this.sync();
   }
   destroy(){
+    if(this.pendingSync!=null)window.cancelAnimationFrame(this.pendingSync);
     this.observer.disconnect();
     this.scene.scale.off('resize',this.syncHandler);
     window.removeEventListener('resize',this.syncHandler);

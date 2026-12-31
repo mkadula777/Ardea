@@ -1,5 +1,6 @@
 
 import Phaser from 'phaser';
+import { Theme } from '../ui/Theme.js';
 
 const NPC = {
   dodajNPC(x, y, tekstura, klatka = undefined, imie = 'NPC') {
@@ -21,7 +22,8 @@ const NPC = {
       padding: { x: 5, y: 3 }
     });
 
-    nazwa.setOrigin(0.5, 1);
+    nazwa.setFontFamily('Arial, sans-serif').setResolution(2).setOrigin(0.5, 1);
+    Theme.track(nazwa);
 
     const ramka = this.add.graphics();
 
@@ -49,8 +51,8 @@ const NPC = {
     const height = nazwa.height + 4;
 
     ramka.clear();
-    ramka.fillStyle(0x211a12, 0.92);
-    ramka.lineStyle(1, 0xc6a45c, 0.95);
+    ramka.fillStyle(Theme.color(0x211a12), 0.93);
+    ramka.lineStyle(1, Theme.color(0xc6a45c), 0.75);
     ramka.fillRoundedRect(x, y, width, height, 3);
     ramka.strokeRoundedRect(x, y, width, height, 3);
 

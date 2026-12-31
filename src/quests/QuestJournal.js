@@ -3,101 +3,6 @@ import Phaser from 'phaser';
 
 const QuestJournal = {
 
-  utworzPanelBoczny() {
-
-    this.panelElementy = [];
-
-    this.kameraPanelu = this.cameras.add(1080, 0, 200, 720);
-    this.kameraPanelu.setScroll(1080, 0);
-    this.kameraPanelu.ignore(this.children.list);
-
-    const tlo = this.add.rectangle(
-      1180, 360, 196, 716, 0x765638, 1
-    );
-    tlo.setStrokeStyle(5, 0xc5a477);
-    tlo.setDepth(11000);
-    this.dodajElementPanelu(tlo);
-
-    const tytul = this.add.text(1180, 32, 'ARDEA', {
-      fontFamily: 'Georgia, serif',
-      fontSize: '26px',
-      color: '#fff0bd',
-      fontStyle: 'bold'
-    });
-    tytul.setOrigin(0.5);
-    tytul.setDepth(11002);
-    this.dodajElementPanelu(tytul);
-
-    const podtytul = this.add.text(1180, 62, 'PANEL GRACZA', {
-      fontFamily: 'Georgia, serif',
-      fontSize: '12px',
-      color: '#e5cda9'
-    });
-    podtytul.setOrigin(0.5);
-    podtytul.setDepth(11002);
-    this.dodajElementPanelu(podtytul);
-
-    const linia = this.add.rectangle(1180, 85, 170, 2, 0xc5a477);
-    linia.setDepth(11002);
-    this.dodajElementPanelu(linia);
-
-    this.dodajKafelekPanelu('ZADANIA', 115, true);
-    this.dodajKafelekPanelu('ZNAJOMI', 180, false);
-    this.dodajKafelekPanelu('UMIEJĘTNOŚCI', 245, false);
-    this.dodajKafelekPanelu('KLAN', 310, false);
-
-    this.cameras.main.ignore(this.panelElementy);
-  },
-
-  dodajElementPanelu(element) {
-    this.panelElementy.push(element);
-    return element;
-  },
-
-  dodajKafelekPanelu(nazwa, y, aktywny) {
-
-    const kolorTla = aktywny ? 0x8c6948 : 0x806044;
-
-    const kafelek = this.add.rectangle(
-      1180, y, 164, 44, kolorTla, 1
-    );
-
-    kafelek.setStrokeStyle(
-      aktywny ? 2 : 1,
-      aktywny ? 0xe6c58e : 0xb9966d
-    );
-
-    kafelek.setDepth(11003);
-    this.dodajElementPanelu(kafelek);
-
-    const napis = this.add.text(1180, y, nazwa, {
-      fontFamily: 'Georgia, serif',
-      fontSize: '15px',
-      color: '#fff5d6',
-      fontStyle: 'bold'
-    });
-
-    napis.setOrigin(0.5);
-    napis.setDepth(11004);
-    this.dodajElementPanelu(napis);
-
-    if (aktywny) {
-      kafelek.setInteractive({ useHandCursor: true });
-
-      kafelek.on('pointerover', () => {
-        kafelek.setFillStyle(0x9b7752, 1);
-      });
-
-      kafelek.on('pointerout', () => {
-        kafelek.setFillStyle(0x8c6948, 1);
-      });
-
-      kafelek.on('pointerdown', () => {
-        this.pokazDziennikZadan();
-      });
-    }
-  },
-
   pokazDziennikZadan() {
 
     if (this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
@@ -109,7 +14,7 @@ const QuestJournal = {
     this.dziennikElementy = [];
 
     const przyciemnienie = this.add.rectangle(
-      640, 300, 800, 720, 0x000000, 0.72
+      640, 300, 920, 1200, 0x000000, 0.72
     );
     this.dodajElementDziennika(przyciemnienie, 14000);
 
@@ -389,7 +294,7 @@ const QuestJournal = {
 
     this.dziennikElementy.push(element);
 
-    this.przeniesNaInterfejs(element, 40, 60);
+    this.przeniesDoOkna(element, 'dziennik');
   },
 
   usunElementyZakladek() {

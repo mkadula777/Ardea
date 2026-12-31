@@ -1,6 +1,7 @@
 
 import Phaser from 'phaser';
 
+import { LAYOUT, Theme } from '../ui/Theme.js';
 import Navigation from '../navigation/Navigation.js';
 import Movement from '../player/Movement.js';
 import NPC from '../npc/NPC.js';
@@ -98,6 +99,10 @@ class GameScene extends Phaser.Scene {
 
   create() {
     this.inicjalizujQuestManager(quests);
+    // Wygładzanie dotyczy tekstu, nie tekstur świata.
+    for(const key of ['hero','starzec','wilk','tiles_las','tiles_choinki','tiles_miasto']){
+      if(this.textures.exists(key))this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+    }
 
     console.log(
       'TEST GRAFIKI WILKA:',
@@ -105,7 +110,7 @@ class GameScene extends Phaser.Scene {
     );
 
     this.cameras.main.setBackgroundColor('#39734a');
-    this.cameras.main.setViewport(280, 0, 800, 720);
+    this.cameras.main.setViewport(LAYOUT.panel, 0, this.scale.gameSize.width-LAYOUT.panel, this.scale.gameSize.height);
 
     const map = this.make.tilemap({ key: 'mapa001' });
 
@@ -188,7 +193,8 @@ class GameScene extends Phaser.Scene {
       }
     );
 
-    this.nazwaWilka.setOrigin(0.5, 1);
+    this.nazwaWilka.setFontFamily('Arial, sans-serif').setResolution(2).setOrigin(0.5, 1);
+    Theme.track(this.nazwaWilka);
 
     this.ramkaWilka = this.add.graphics();
     this.rysujRamkeWilka();
@@ -254,19 +260,19 @@ class GameScene extends Phaser.Scene {
     this.titleText = this.add.text(
       220,
       20,
-      'ARDEA - MAPA 001',
+      'Mapa 001',
       {
-        fontSize: '20px',
-        color: '#ffffff',
-        backgroundColor: '#00000088',
+        fontSize: '16px',
+        fontFamily: 'Georgia, serif',
+        color: '#fff0bd',
+        backgroundColor: '#211a12',
         padding: { x: 8, y: 4 }
       }
     );
 
-    this.titleText.setScrollFactor(0);
+    this.titleText.setScrollFactor(0).setOrigin(.5,0);
     this.titleText.setDepth(10000);
 
-    this.utworzPanelBoczny();
     this.utworzPanelPostaci();
     this.inicjalizujUstawieniaGrafiki();
     this.chatPanel = new ChatPanel(this);
@@ -791,7 +797,7 @@ class GameScene extends Phaser.Scene {
     this.mapaNawigacji = map;
     this.zbudujSiatkeNawigacji(map);
 
-    this.titleText.setText('ARDEA - MAPA 002');
+    this.titleText.setText('Mapa 002');
 
     this.cameras.main.centerOn(this.player.x, this.player.y);
 
@@ -869,7 +875,7 @@ class GameScene extends Phaser.Scene {
     this.mapaNawigacji = map;
     this.zbudujSiatkeNawigacji(map);
 
-    this.titleText.setText('ARDEA - MAPA 001');
+    this.titleText.setText('Mapa 001');
 
     this.cameras.main.centerOn(this.player.x, this.player.y);
 
@@ -885,8 +891,8 @@ class GameScene extends Phaser.Scene {
   rysujRamkeWilka() {
     this.ramkaWilka.clear();
 
-    this.ramkaWilka.fillStyle(0x211a12, 0.92);
-    this.ramkaWilka.lineStyle(1, 0xc6a45c, 0.95);
+    this.ramkaWilka.fillStyle(Theme.color(0x211a12), 0.93);
+    this.ramkaWilka.lineStyle(1, Theme.color(0xc6a45c), 0.75);
 
     const x = this.wilk.x - this.nazwaWilka.width / 2 - 4;
     this.nazwaWilka.setPosition(this.wilk.x, this.wilk.y - 26);
@@ -903,6 +909,7 @@ class GameScene extends Phaser.Scene {
   // =====================================================
 
   update(time, delta) {
+    this.dopasujRozmiarOkna(time);
     this.aktualizujRespawnPotworow();
     if (this.aktualizujWalke()) return;
     if (this.chatTyping) return;

@@ -181,7 +181,8 @@ const PlayerStats = {
         armor: null,
         boots: null,
         weaponLeft: null,
-        weaponRight: null
+        weaponRight: null,
+        blessing: null
       },
 
       inventory: [],

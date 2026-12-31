@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Ardea – Nasz świat</title>
     <style>
-      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #211a12; }
-      #game { width: 100%; height: 100%; overflow: hidden; background: #211a12; box-sizing: border-box; padding: max(10px, min(1.2vw, 2.2vh)); }
+      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--ardea-backdrop,#293139); }
+      #game { width: 100%; height: max(100vh, var(--ardea-min-window-height, 450px)); overflow: hidden; background: var(--ardea-backdrop,#293139); box-sizing: border-box; padding: clamp(14px, calc(max(100vh, var(--ardea-min-window-height, 450px)) * 0.03), 36px); }
       #game-surface { position: relative; width: 100%; height: 100%; }
       #game canvas:focus { outline: none; }
-      #game:fullscreen { width: 100vw; height: 100vh; }
-      #game canvas { display: block; image-rendering: pixelated; }
+      #game:fullscreen { width: 100vw; height: 100vh; padding: clamp(14px, 3vh, 36px); }
+      #game canvas { display: block; image-rendering: auto; }
     </style>
 </head>
 <body>

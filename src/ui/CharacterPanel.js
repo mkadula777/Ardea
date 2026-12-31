@@ -1,11 +1,12 @@
 import Phaser from 'phaser';
+import { Theme, LAYOUT } from './Theme.js';
 import PlayerStats from '../player/PlayerStats.js';
 
 const CharacterPanel = {
   utworzPanelPostaci() {
     this.elementyPaneluPostaci = [];
     this.polaWyposazenia = [];
-    this.kameraPostaci = this.cameras.add(0, 0, 280, 720);
+    this.kameraPostaci = this.cameras.add(0, 0, LAYOUT.panel, this.scale?.gameSize?.height??LAYOUT.height);
     this.kameraPostaci.setScroll(0, 0);
     this.kameraPostaci.ignore(this.children.list);
 
@@ -19,73 +20,64 @@ const CharacterPanel = {
           if (kamera !== this.kameraPostaci) kamera.ignore(element);
         }
       }
-      return element;
+      return Theme.track(element);
     };
     this.dodajElementPostaci = dodaj;
 
-    dodaj(this.add.rectangle(140, 360, 276, 716, 0x765638).setStrokeStyle(3, 0xb9956c));
+    const h=this.scale?.gameSize?.height??LAYOUT.height;
+    this.tloPaneluPostaci=dodaj(this.add.rectangle(180, h/2, 356, h-4, 0x765638).setStrokeStyle(1, 0xb9956c));
     this.postacGracza = PlayerStats.createCharacter('Evan Lestrange', 'wojownik');
 
-    dodaj(this.add.rectangle(140, 31, 254, 38, 0x49301f).setStrokeStyle(1, 0xc5a477));
-    this.tekstNickuPostaci = this.dodajTekstPostaci(140, 31, this.postacGracza.nickname + ' (' + this.postacGracza.level + ')', 23, '#ffdf94', true, dodaj);
-    this.tekstPoziomuPostaci = this.dodajTekstPostaci(140, 59, '', 14, '#fff0bd', true, dodaj);
+    // Kolejność jak w V3.1: nick i profesja, EXP, następnie HP, przed EQ.
+    dodaj(this.add.rectangle(180, 18, 336, 26, 0x49301f).setStrokeStyle(1, 0xc5a477));
+    this.tekstNickuPostaci = this.dodajTekstPostaci(180, 18, this.postacGracza.nickname + ' (' + this.postacGracza.level + ')', 22, '#ffdf94', true, dodaj);
+    this.tekstPoziomuPostaci = this.dodajTekstPostaci(180, 42, '', 13, '#d8bd94', false, dodaj);
+    this.pasekEXPPostaci = this.dodajPasekPostaci(180, 52, 'Doświadczenie', 0, 100, 0xc5a052, dodaj);
+    this.pasekHPPostaci = this.dodajPasekPostaci(180, 80, 'Punkty życia', 0, 100, 0xa63832, dodaj);
 
-    this.pasekEXPPostaci = this.dodajPasekPostaci(140, 71, 'Doświadczenie', 0, 100, 0xc5a052, dodaj);
-    this.pasekHPPostaci = this.dodajPasekPostaci(140, 110, 'Punkty życia', 0, 100, 0xa63832, dodaj);
-
-    this.dodajLiniePostaci(140, 151, dodaj);
-    this.dodajTekstPostaci(83, 166, 'WYPOSAŻENIE', 13, '#ffedbd', true, dodaj);
-
-    // Cztery rzędy, wyśrodkowana piramida slotów 44 × 44.
+    // Dwa środkowe sloty są symetryczne (odstęp 4 px). Wszystkie 38x38.
     [
-      [83, 203, 'H', 'Hełm', 'helmet'],
-      [59, 258, 'N', 'Naszyjnik', 'necklace'],
-      [107, 258, 'P', 'Pierścień', 'ring'],
-      [35, 313, 'B', 'Broń lewa', 'weaponLeft'],
-      [83, 313, 'Z', 'Zbroja', 'armor'],
-      [131, 313, 'B', 'Broń prawa', 'weaponRight'],
-      [83, 368, 'B', 'Buty', 'boots']
-    ].forEach(([x, y, symbol, nazwa, key]) => {
-      this.dodajSlotPostaci(x, y, symbol, nazwa, dodaj, key);
-    });
+      [73, 130, 'H', 'Hełm', 'helmet'],
+      [52, 172, 'N', 'Naszyjnik', 'necklace'],
+      [94, 172, 'P', 'Pierścień', 'ring'],
+      [31, 214, 'B', 'Broń lewa', 'weaponLeft'],
+      [73, 214, 'Z', 'Zbroja', 'armor'],
+      [115, 214, 'B', 'Broń prawa', 'weaponRight'],
+      [73, 256, 'B', 'Buty', 'boots'],
+      [115, 256, '✦', 'Błogosławieństwo', 'blessing']
+    ].forEach(([x, y, symbol, nazwa, key]) => this.dodajSlotPostaci(x, y, symbol, nazwa, dodaj, key));
 
-    this.dodajLiniePostaci(140, 400, dodaj);
-    this.dodajTekstPostaci(140, 414, 'PLECAK', 13, '#ffedbd', true, dodaj);
     this.ekwipunekStrony = [Array(36).fill(null), Array(36).fill(null)];
     this.aktywnaStronaEkwipunku = 0;
     this.polaEkwipunku = [];
     this.przyciskiZakladekEkwipunku = [];
 
+    // Złoto i obie zakładki nad pełną torbą 6×6.
+    dodaj(this.add.rectangle(246, 122, 192, 22, 0x493628).setStrokeStyle(1,0xb9956c));
+    dodaj(this.add.circle(162,122,6,0xc9a047).setStrokeStyle(1,0x80613a));
+    this.tekstZlota = dodaj(this.add.text(173,122,'0',{fontFamily:'Georgia, serif',fontSize:'13px',fontStyle:'bold',color:'#d9b45d'}).setOrigin(0,.5));
     [0, 1].forEach(numer => {
-      const x = numer === 0 ? 83 : 197;
-      const tlo = dodaj(this.add.rectangle(x, 680, 102, 20, 0x493628).setStrokeStyle(1, 0xc5a477));
-      const napis = this.dodajTekstPostaci(x, 680, 'Torba ' + (numer + 1), 12, '#fff0bd', true, dodaj);
+      const x = 299+numer*28;
+      const tlo = dodaj(this.add.rectangle(x, 122, 24, 18, 0x493628).setStrokeStyle(1, 0xc5a477));
+      const napis = this.dodajTekstPostaci(x, 122, String(numer+1), 12, '#fff0bd', true, dodaj);
       tlo.setInteractive({ useHandCursor: true });
-      tlo.on('pointerdown', () => this.ustawStroneEkwipunku(numer));
+      tlo.on('pointerdown', (p,x,y,event) => {event.stopPropagation();this.ustawStroneEkwipunku(numer);});
       this.przyciskiZakladekEkwipunku.push({ tlo, napis });
     });
-
-    const rozmiar = 34, odstep = 3;
-    const startX = (280 - (6 * rozmiar + 5 * odstep)) / 2;
-    const startY = 433;
-    for (let strona = 0; strona < 2; strona++) {
-      for (let indeks = 0; indeks < 36; indeks++) {
-        const x = startX + (indeks % 6) * (rozmiar + odstep) + rozmiar / 2;
-        const y = startY + Math.floor(indeks / 6) * (rozmiar + odstep) + rozmiar / 2;
-        const slot = dodaj(this.add.rectangle(x, y, rozmiar, rozmiar, 0x493628).setStrokeStyle(1, 0xb9956c));
-        slot.setInteractive({ useHandCursor: true });
-        slot.on('pointerover', () => slot.setFillStyle(0x665038));
-        slot.on('pointerout', () => slot.setFillStyle(0x493628));
-        slot.on('pointerdown', () => {
-          console.log('Strona:', strona + 1, 'Miejsce:', indeks + 1, 'Przedmiot:', this.ekwipunekStrony[strona][indeks]);
-        });
-        this.polaEkwipunku.push({ slot, strona, indeks, ikona: null, kluczIkony: null });
+    const rozmiar=32, startX=150, startY=136;
+    for (let strona=0;strona<2;strona++){
+      for(let indeks=0;indeks<36;indeks++){
+        const x=startX+(indeks%6)*rozmiar+16, y=startY+Math.floor(indeks/6)*rozmiar+16;
+        const slot=dodaj(this.add.rectangle(x,y,rozmiar,rozmiar,0x383c3e).setStrokeStyle(1,0x667074));
+        slot.setInteractive({useHandCursor:true});
+        slot.on('pointerover',()=>slot.setFillStyle(0x51575a));
+        slot.on('pointerout',()=>slot.setFillStyle(0x383c3e));
+        slot.on('pointerdown',(p,x,y,event)=>{event.stopPropagation();console.log('Torba:',strona+1,'Miejsce:',indeks+1,this.ekwipunekStrony[strona][indeks]);});
+        this.polaEkwipunku.push({slot,strona,indeks,ikona:null,kluczIkony:null});
       }
     }
-
-    this.dodajLiniePostaci(140, 663, dodaj);
     this.utworzStatystykiPostaci();
-    
+    this.utworzMenuLewegoPanelu();
     this.ustawStroneEkwipunku(0);
     this.odswiezPanelPostaci();
   },
@@ -96,11 +88,13 @@ const CharacterPanel = {
     this.tekstNickuPostaci.setText(character.nickname + ' (' + character.level + ')');
     // Dłuższy nick lub wielocyfrowy poziom nie wychodzi poza ramkę.
     this.tekstNickuPostaci.setScale(1);
-    if(this.tekstNickuPostaci.width > 244) this.tekstNickuPostaci.setScale(244 / this.tekstNickuPostaci.width);
+    if(this.tekstNickuPostaci.width > 326) this.tekstNickuPostaci.setScale(326 / this.tekstNickuPostaci.width);
     // Profesja samodzielnie, poniżej nicku z poziomem.
     this.tekstPoziomuPostaci.setText(PlayerStats.getProfessionName(character));
     this.aktualizujPasekPostaci(this.pasekEXPPostaci, character.experience, character.experienceRequired);
     this.aktualizujPasekPostaci(this.pasekHPPostaci, hp.current, hp.max);
+    this.tekstZlota.setText(Number(character.gold ?? 0).toLocaleString('pl-PL')).setScale(1);
+    if(this.tekstZlota.width>106)this.tekstZlota.setScale(106/this.tekstZlota.width);
     const stats = PlayerStats.getStats(character);
     this.odswiezStatystykiPostaci(stats);
     this.odswiezIkonyPrzedmiotow();
@@ -116,39 +110,33 @@ const CharacterPanel = {
       this.add.text(x, y, value, {
         fontFamily: 'Georgia, serif', fontSize: size + 'px', color: '#fff0bd'
       }).setOrigin(originX, .5), depth);
-    const naglowek = pole(this.add.rectangle(219, 166, 108, 24, 0x493628)
-      .setStrokeStyle(1, 0xc5a477).setInteractive({useHandCursor:true}), 15103);
+    const naglowek = pole(this.add.rectangle(73,284,126,16,0x493628).setStrokeStyle(1,0xc5a477).setInteractive({useHandCursor:true}),15103);
     this.przyciskStatystyk = naglowek;
-    this.naglowekStatystyk = tekst(219, 166, 'STATYSTYKI ▾', 11, .5, 15104);
-    naglowek.on('pointerdown', (p,x,y,event) => {
+    this.naglowekStatystyk = tekst(73,284,'STATYSTYKI ▾',10,.5,15104);
+    naglowek.on('pointerdown',(p,x,y,event)=>{
       event.stopPropagation();
       this.zmienWidocznoscStatystyk(!this.statystykiRozwiniete);
     });
-    const podst = ['Atak fizyczny','Atak magiczny','Szybkość ataku'];
-    const extra = ['Pancerz','Panc. magiczny','Unik','Krytyk','Siła','Zręczność','Inteligencja','HP','Mana','Energia','Blok','Punkty stat.'];
-    // Trzy spokojnie rozłożone pola w kolumnie obok wyposażenia.
-    const startY=184, rowH=64;
-    const basicBG=pole(this.add.rectangle(219,startY+1.5*rowH,108,3*rowH,0x62462e)
-      .setStrokeStyle(1,0xb9956c),15100);
+    const podst=['Atak fiz.','Atak mag.','Szybkość ataku'];
+    const extra=['Pancerz','Panc. magiczny','Unik','Krytyk','Siła','Zręczność','Inteligencja','HP','Mana','Energia','Blok','Punkty stat.'];
+    const startY=292,rowH=14;
+    pole(this.add.rectangle(73,startY+21,126,42,0x62462e).setStrokeStyle(1,0xb9956c));
     podst.forEach((label,i)=>{
-      const y=startY+i*rowH;
-      tekst(219,y+19,label,12,.5,15102);
-      const value=tekst(219,y+41,'',19,.5,15102).setFontStyle('bold');
-      if(i<2)pole(this.add.rectangle(219,y+rowH,92,1,0xb9956c,.65),15101);
+      tekst(14,startY+i*rowH+7,label,10);
+      const value=tekst(132,startY+i*rowH+7,'',11,1).setFontStyle('bold');
+      if(i<2)value.setColor('#e7a1a1');
       this.wierszeStatystyk.push(value);
     });
-    // Po rozwinięciu dalsze parametry są ciągiem tej samej kolumny.
-    const extraY=startY+podst.length*rowH;
-    const extraH=23;
-    const tlo=pole(this.add.rectangle(165,extraY,108,extra.length*extraH+4,0x62462e)
-      .setOrigin(0).setStrokeStyle(1,0xb9956c).setInteractive(),15200);
+    const extraY=LAYOUT.statsEnd,extraH=LAYOUT.extraRow;
+    const tlo=pole(this.add.rectangle(10,extraY,126,extra.length*extraH,0x62462e).setOrigin(0).setStrokeStyle(1,0xb9956c).setInteractive(),15200);
     tlo.on('pointerdown',(p,x,y,event)=>event.stopPropagation());
     this.dodatkoweStatystyki.push(tlo);
     extra.forEach((label,i)=>{
       const y=extraY+i*extraH;
-      const name=tekst(170,y+12,label,label==='Panc. magiczny'?10:11,0,15201);
-      const value=tekst(268,y+12,'',12,1,15202).setFontStyle('bold');
-      const line=pole(this.add.rectangle(219,y+extraH,94,1,0xa38560,.45),15201);
+      const name=tekst(14,y+9,label,10,0,15201);
+      const value=tekst(132,y+9,'',11,1,15202).setFontStyle('bold');
+      if(label==='Unik')value.setColor('#91c9ef');
+      const line=pole(this.add.rectangle(73,y+extraH,118,1,0xa38560,.45),15201);
       this.wierszeStatystyk.push(value);
       this.dodatkoweStatystyki.push(name,value,line);
     });
@@ -157,6 +145,7 @@ const CharacterPanel = {
 
   zmienWidocznoscStatystyk(visible) {
     this.statystykiRozwiniete=visible;
+    this.chatPanel?.sync();
     this.naglowekStatystyk.setText('STATYSTYKI '+(visible?'▴':'▾'));
     for(const element of this.dodatkoweStatystyki) {
       element.setVisible(visible);
@@ -188,12 +177,14 @@ const CharacterPanel = {
     this.polaEkwipunku.forEach(pole => {
       const visible = pole.strona === numer;
       pole.slot.setVisible(visible);
+      pole.slot.input.enabled=visible;
+      pole.slot.setFillStyle(0x383c3e);
       pole.ikona?.setVisible(visible);
     });
     this.przyciskiZakladekEkwipunku.forEach((zakladka, indeks) => {
       const aktywna = indeks === numer;
       zakladka.tlo.setFillStyle(aktywna ? 0x987044 : 0x493628);
-      zakladka.napis.setColor(aktywna ? '#ffffff' : '#d8bd94');
+      zakladka.napis.setColor(aktywna ? '#fff0bd' : '#d8bd94');
     });
   },
 
@@ -217,7 +208,7 @@ const CharacterPanel = {
         pole.strona === this.aktywnaStronaEkwipunku);
     }
     for (const pole of this.polaWyposazenia || []) {
-      this.ustawIkonePrzedmiotu(pole, this.postacGracza.equipment[pole.key], 38, true);
+      this.ustawIkonePrzedmiotu(pole, this.postacGracza.equipment[pole.key], 36, true);
       pole.napis.setVisible(!pole.ikona);
     }
   },
@@ -256,12 +247,12 @@ const CharacterPanel = {
   },
 
   dodajPasekPostaci(x, y, nazwa, aktualne, maksymalne, kolor, dodaj) {
-    const szerokosc = 252;
-    const etykieta = dodaj(this.add.text(x - 126, y, nazwa, { fontFamily: 'Georgia, serif', fontSize: '11px', color: '#fff0bd' }));
-    const wartosc = dodaj(this.add.text(x + 126, y, '', { fontFamily: 'Georgia, serif', fontSize: '11px', color: '#fff0bd' }).setOrigin(1, 0));
-    dodaj(this.add.rectangle(x, y + 23, szerokosc, 22, 0x39291e).setStrokeStyle(1, 0xb9956c));
-    const pasek = dodaj(this.add.rectangle(x - 125, y + 23, 250, 20, kolor).setOrigin(0, 0.5));
-    const procent = this.dodajTekstPostaci(x, y + 23, '', 13, '#ffffff', true, dodaj).setStroke('#211a12', 2);
+    const szerokosc = 336;
+    const etykieta = dodaj(this.add.text(x - 168, y, nazwa, { fontFamily: 'Georgia, serif', fontSize: '11px', color: '#fff0bd' }));
+    const wartosc = dodaj(this.add.text(x + 168, y, '', { fontFamily: 'Georgia, serif', fontSize: '11px', color: '#fff0bd' }).setOrigin(1, 0));
+    dodaj(this.add.rectangle(x, y + 19, szerokosc, 14, 0x39291e).setStrokeStyle(1, 0xb9956c));
+    const pasek = dodaj(this.add.rectangle(x - 167, y + 19, 334, 12, kolor).setOrigin(0, 0.5));
+    const procent = this.dodajTekstPostaci(x, y + 19, '', 11, '#ffffff', true, dodaj).setStroke('#302b26', 1);
     const bar = { etykieta, wartosc, pasek, procent };
     this.aktualizujPasekPostaci(bar, aktualne, maksymalne);
     return bar;
@@ -274,12 +265,34 @@ const CharacterPanel = {
     bar.procent.setText(Math.round(ratio * 100) + '%');
   },
 
+  utworzMenuLewegoPanelu() {
+    const dodaj=this.dodajElementPostaci;
+    const items=[
+      ['Zadania',()=>this.pokazDziennikZadan()],
+      ['Znajomi',null],
+      ['Umiejęt.',null],
+      ['Klan',null],
+      ['Opcje',()=>this.pokazUstawieniaGrafiki()]
+    ];
+    items.forEach(([label,action],i)=>{
+      const x=44+i*68,y=358;
+      const bg=dodaj(this.add.rectangle(x,y,64,32,action?0x8c6948:0x493628).setStrokeStyle(1,0xb9956c));
+      this.dodajTekstPostaci(x,y,label,11,'#fff0bd',true,dodaj).setAlpha(action?1:.64);
+      if(action){
+        bg.setInteractive({useHandCursor:true});
+        bg.on('pointerover',()=>bg.setFillStyle(0x9b7752));
+        bg.on('pointerout',()=>bg.setFillStyle(0x8c6948));
+        bg.on('pointerdown',(p,x,y,event)=>{event.stopPropagation();action();});
+      }
+    });
+  },
+
   dodajSlotPostaci(x, y, symbol, nazwa, dodaj, key) {
-    const slot = dodaj(this.add.rectangle(x, y, 44, 44, 0x493628).setStrokeStyle(1, 0xc5a477));
+    const slot = dodaj(this.add.rectangle(x, y, 38, 38, 0x383c3e).setStrokeStyle(1, 0x667074));
     const napis = this.dodajTekstPostaci(x, y, symbol, 13, '#ad9479', true, dodaj);
     slot.setInteractive({ useHandCursor: true });
-    slot.on('pointerover', () => slot.setFillStyle(0x665038));
-    slot.on('pointerout', () => slot.setFillStyle(0x493628));
+    slot.on('pointerover', () => slot.setFillStyle(0x51575a));
+    slot.on('pointerout', () => slot.setFillStyle(0x383c3e));
     slot.on('pointerdown', () => console.log('Slot wyposażenia:', nazwa));
     this.polaWyposazenia.push({ slot, napis, key, ikona: null, kluczIkony: null });
   }
