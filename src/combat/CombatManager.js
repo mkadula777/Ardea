@@ -76,6 +76,7 @@ const CombatManager = {
   },
 
   atakGracza(skillId=null){
+    if(this.multiplayerMode)return this.onlineScene?.attack(skillId);
     const fight=this.combat,now=this.time.now;
     if(!fight||fight.auto||fight.turn!=='player'||now<this.combatStepAt||this.combatSelection||
       now>=this.combatWindow.deadline||fight.isStunned('player'))return;
@@ -107,6 +108,7 @@ const CombatManager = {
   },
 
   przelaczAutomatWalki() {
+    if(this.multiplayerMode)return this.onlineScene?.toggleAuto();
     const fight=this.combat;
     if (!fight || fight.result || this.combatSelection) return;
     const now=this.time.now;
@@ -218,6 +220,7 @@ const CombatManager = {
 
   // Kliknięcie przycisku po zakończeniu pojedynku.
   zakonczWalke() {
+    if(this.multiplayerMode)return this.onlineScene?.finishCombat();
     const result=this.combat?.result;
     if(!result)return;
     const test=Boolean(this.combat.testGroup);

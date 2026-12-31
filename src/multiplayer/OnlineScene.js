@@ -2,11 +2,14 @@ import MultiplayerClient from './MultiplayerClient.js';
 import InventorySystem from '../items/InventorySystem.js';
 import {isDirection} from './Protocol.js';
 import {MAP_ASSETS} from '../world/WorldEntities.js';
+import OnlineFightView from './OnlineFightView.js';
+import CombatPanel from '../ui/CombatPanel.js';
 
 // Adapter sceny. Dane z serwera są jedynym źródłem położenia online.
 export default class OnlineScene{
   constructor(scene){
     this.scene=scene;this.selfId=null;this.seq=-1;this.self=null;
+    this.combatVersion=-1;this.combatId=null;this.combatPhase=null;
     this.remotes=new Map();this.monsterStates=new Map();this.lastDirection=null;this.lastSent=-Infinity;this.blocked=false;this.hasPosition=false;this.destroyed=false;
     // Fizyka przeglądarki nie prowadzi postaci online – wyświetla stan serwera.
     scene.zatrzymajRuch();scene.player.body.moves=false;scene.player.body.checkCollision.none=true;
@@ -28,6 +31,7 @@ export default class OnlineScene{
         else scene.chatPanel?.addServerMessage(m);
       },
       onChatHistory:m=>scene.chatPanel?.replaceServerHistory(m),
+      onCombat:m=>this.applyCombat(m),
       onStatus:s=>this.status(s)
     });
   }
@@ -36,7 +40,7 @@ export default class OnlineScene{
     this.scene.chatPanel?.setMultiplayerStatus(text);
     this.scene.chatPanel?.addMessage('System',text,'System');
     if(text.startsWith('Rozłączono')||text.startsWith('Brak połączenia')||text.startsWith('Niezgodna')){
-      this.self=null;this.selfId=null;
+      this.self=null;this.selfId=null;this.closeCombat();
       for(const id of this.remotes.keys())this.removeRemote(id);
       this.scene.player.anims.stop();
       for(const m of this.scene.potwory)m.aktywny=false;
@@ -46,13 +50,79 @@ export default class OnlineScene{
   welcome(m){
     const s=this.scene;
     this.selfId=m.selfId;this.seq=-1;this.hasPosition=false;
-    // Kopia do prezentacji. Nigdy nie przesyłamy EQ ani statystyk do serwera.
-    s.postacGracza=m.character;
+    this.combatVersion=0;
+    this.applyCharacter(m.character);
+    this.status('Online: '+m.character.nickname+' · wspólny świat');
+  }
+  applyCharacter(character){
+    const s=this.scene;
+    // Kopia do prezentacji. Nie przesyłamy EQ, HP ani statystyk do serwera.
+    s.postacGracza=character;
     s.inventorySystem=new InventorySystem(s.postacGracza);
     s.ekwipunekStrony=s.inventorySystem.pages;
     if(s.itemPanel)s.itemPanel.model=s.inventorySystem;
     s.odswiezPanelPostaci();
-    this.status('Online: '+m.character.nickname+' · test wspólnego świata');
+  }
+  closeCombat(){
+    const s=this.scene;
+    s.combat=null;s.combatSelection=null;s.combatWindow=null;s.odpoczynekDo=null;
+    this.combatId=null;this.combatPhase=null;
+    if(s.combatPanel)s.zamknijPanelWalki();
+  }
+  createCombatPanel(){return new CombatPanel(this.scene);}
+  applyCombat(packet){
+    if(this.destroyed||packet.version<=this.combatVersion)return;
+    const s=this.scene;
+    this.combatVersion=packet.version;
+    const state=packet.state;
+    const newPanel=state&&(this.combatId!==state.id||this.combatPhase!==state.phase||!s.combatPanel);
+    if(!state||newPanel)this.closeCombat();
+    if(newPanel){
+      if(s.worldMapOpen)s.mapPanel?.closeWorld();
+      if(s.skillPanelOpen)s.skillPanel?.close();
+      if(s.ustawieniaOtwarte)s.zamknijUstawieniaGrafiki();
+      if(s.journalOpen)s.zamknijDziennikZadan();
+      if(s.dialogOpen)s.zamknijDialog();
+      if(s.menuNPC)s.zamknijMenuNPC();
+      s.itemPanel?.cancelInteraction();
+    }
+    this.applyCharacter(packet.character);
+    if(!state){s.input.keyboard?.resetKeys();return;}
+    this.combatId=state.id;this.combatPhase=state.phase;
+    this.lastDirection=null;s.zatrzymajRuch();s.input.keyboard?.resetKeys();
+    if(state.phase==='recovery'){
+      s.odpoczynekDo=s.time.now+state.remainingMs;
+      if(!s.combatPanel)s.combatPanel=this.createCombatPanel();
+      s.combatPanel.renderRecovery(Math.ceil(state.remainingMs/1000));
+      return;
+    }
+    s.combat=new OnlineFightView(state);
+    s.combatSelection=null;s.combatReward=state.reward;
+    s.combatStepAt=s.time.now+state.readyInMs;
+    s.combatWindow={start:s.combatStepAt,deadline:s.time.now+state.deadlineInMs};
+    if(!s.combatPanel)s.combatPanel=this.createCombatPanel();
+    s.combatPanel.renderFight(s.combat,s.combatReward);
+  }
+  attack(skillId=null){
+    const s=this.scene,f=s.combat;
+    if(!f||f.result||f.auto||f.turn!=='player'||f.isStunned('player')||
+      s.time.now<s.combatStepAt||s.time.now>=s.combatWindow.deadline)return false;
+    return this.net.send({type:'combatAttack',fightId:f.id,turn:f.turns,skillId});
+  }
+  toggleAuto(){
+    const f=this.scene.combat;
+    if(!f||f.result)return false;
+    return this.net.send({type:'combatAuto',fightId:f.id,enabled:!f.auto});
+  }
+  finishCombat(){
+    const f=this.scene.combat;
+    return Boolean(f?.result&&this.net.send({type:'combatFinish',fightId:f.id}));
+  }
+  updateCombat(){
+    const s=this.scene;if(!s.combatPanel)return false;
+    if(s.odpoczynekDo!=null)s.combatPanel.renderRecovery(Math.max(0,Math.ceil((s.odpoczynekDo-s.time.now)/1000)));
+    else if(s.combat)s.combatPanel.updateTurnClock(s.combat);
+    return true;
   }
   validActor(p){
     return p&&typeof p.id==='string'&&typeof p.nickname==='string'&&Object.hasOwn(MAP_ASSETS,p.mapKey)&&
@@ -61,6 +131,7 @@ export default class OnlineScene{
   switchMap(key){
     const s=this.scene;if(key===s.currentMapKey)return;
     for(const id of this.remotes.keys())this.removeRemote(id);
+    if(s.combatPanel)this.closeCombat();
     this.monsterStates.clear();
     s.chatPanel?.setChatMap?.(key);
     // Istniejące funkcje przełączają grafikę i UI mapy, nigdy nie wybierają
@@ -80,8 +151,13 @@ export default class OnlineScene{
       known.add(m.id);
       const old=this.monsterStates.get(m.id), changed=view.aktywny!==m.active;
       view.aktywny=m.active===true;
+      view.engaged=m.engaged===true;
       view.resources.hp.current=m.hp;view.resources.hp.max=m.maxHp;
       view.respawnInMs=m.respawnInMs;
+      if(!old||old.engaged!==m.engaged){
+        s.nazwaWilka.setText?.(m.name+' ('+m.level+' lvl)'+(view.engaged?' · w walce':''));
+        s.rysujRamkeWilka();
+      }
       if(view.obiekt.x!==m.x||view.obiekt.y!==m.y||changed||!old){
         view.obiekt.body.reset(m.x,m.y);
         s.rysujRamkeWilka();
@@ -89,7 +165,7 @@ export default class OnlineScene{
       }
       if(changed||!old)s.aktualizujWidocznoscWilka();
       if((!old||old.active!==m.active)&&!m.active){
-        s.chatPanel?.addMessage('System',m.name+' pokonany testowo. Respawn za '+Math.ceil(m.respawnInMs/1000)+' s.','System');
+        s.chatPanel?.addMessage('System',m.name+' pokonany. Respawn za '+Math.ceil(m.respawnInMs/1000)+' s.','System');
       }else if(old&&!old.active&&m.active)s.chatPanel?.addMessage('System',m.name+' odrodził się.','System');
       this.monsterStates.set(m.id,m);
     }
@@ -148,10 +224,10 @@ export default class OnlineScene{
     this.lastDirection=null;
     return this.net.send({type:'go',x,y});
   }
-  testMonster(id){
+  engageMonster(id){
     if(!this.net?.ready||this.blocked||document.hidden||typeof id!=='string')return false;
     this.lastDirection=null;
-    return this.net.send({type:'testMonster',id});
+    return this.net.send({type:'engageMonster',id});
   }
   chat(body,channel){
     if(!['Ogólny','Lokalny'].includes(channel)){
@@ -195,6 +271,7 @@ export default class OnlineScene{
   update(time,delta){
     const s=this.scene,k=s.keys;
     this.render(delta);
+    if(this.updateCombat())return;
     const blocked=document.hidden||!document.hasFocus()||s.worldMapOpen||s.inventoryBusy||s.skillPanelOpen||s.chatTyping||
       s.ustawieniaOtwarte||s.journalOpen||s.dialogOpen||s.menuNPC;
     if(blocked){

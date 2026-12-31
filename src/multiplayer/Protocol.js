@@ -1,5 +1,5 @@
 // Wspólny kontrakt wiadomości. Klient przesyła intencje, nigdy własny stan.
-export const PROTOCOL_VERSION=3;
+export const PROTOCOL_VERSION=4;
 export const CHAT_HISTORY_MS=10*60*1000;
 export const CHAT_HISTORY_LIMIT=200;
 export const SOCKET_PATH='/ardea-ws';
@@ -19,7 +19,16 @@ export function parseCommand(raw){
     case 'move':return isDirection(x.direction)?{type:'move',direction:x.direction}:null;
     case 'go':return Number.isFinite(x.x)&&Number.isFinite(x.y)&&Math.abs(x.x)<=1e6&&Math.abs(x.y)<=1e6?{type:'go',x:x.x,y:x.y}:null;
     case 'stop':return {type:'stop'};
-    case 'testMonster':return typeof x.id==='string'&&x.id.length>0&&x.id.length<=100?{type:'testMonster',id:x.id}:null;
+    case 'engageMonster':return typeof x.id==='string'&&x.id.length>0&&x.id.length<=100?{type:'engageMonster',id:x.id}:null;
+    case 'combatAttack':{
+      if(typeof x.fightId!=='string'||x.fightId.length!==36||!Number.isSafeInteger(x.turn)||x.turn<0||
+        (x.skillId!=null&&(typeof x.skillId!=='string'||x.skillId.length>64)))return null;
+      return {type:'combatAttack',fightId:x.fightId,turn:x.turn,skillId:x.skillId??null};
+    }
+    case 'combatAuto':
+      return typeof x.fightId==='string'&&x.fightId.length===36&&typeof x.enabled==='boolean'?{type:'combatAuto',fightId:x.fightId,enabled:x.enabled}:null;
+    case 'combatFinish':
+      return typeof x.fightId==='string'&&x.fightId.length===36?{type:'combatFinish',fightId:x.fightId}:null;
     case 'chat':{
       if(typeof x.body!=='string'||x.body.length>200||!['Ogólny','Lokalny'].includes(x.channel))return null;
       const body=x.body.trim();

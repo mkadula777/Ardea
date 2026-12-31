@@ -53,7 +53,7 @@ export default class ChatPanel {
     form.append(this.input,send);
     this.chat.append(title,this.tabs,this.messages,form);
     this.root.append(this.mapFrame,this.chat,this.frame);this.game.append(this.root);
-    this.addMessage('System',scene.multiplayerMode?'Test online: ruch, czat i przejścia. Kliknij wilka, aby testowo go pokonać (bez EXP i łupów). Walka i zadania jeszcze lokalnie.':'Czat testowy — bez połączenia z serwerem.','System');
+    this.addMessage('System',scene.multiplayerMode?'Online: ruch, czat, przejścia i walki PvE. Kliknij wilka, by rozpocząć walkę. Zadania i zarządzanie ekwipunkiem jeszcze lokalnie.':'Czat testowy — bez połączenia z serwerem.','System');
     form.addEventListener('submit',e=>{e.preventDefault();this.send();});
     this.input.addEventListener('focus',()=>this.setTyping(true));
     this.input.addEventListener('blur',()=>this.setTyping(false));

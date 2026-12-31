@@ -13,7 +13,7 @@ export class WorldMonsters{
       if(!pos)throw new Error('Brak wolnego miejsca na spawn: '+spawn.id);
       this.instances.set(spawn.id,{...spawn,...pos,name:stats.name,level:stats.level,
         texture:stats.texture,hp:stats.resources.hp.current,maxHp:stats.resources.hp.max,
-        respawnMs:stats.respawnSeconds*1000,active:true,respawnAt:null});
+        respawnMs:stats.respawnSeconds*1000,active:true,respawnAt:null,engagedBy:null});
     }
     for(const key of maps.keys())this.refreshCollisions(key);
   }
@@ -39,7 +39,7 @@ export class WorldMonsters{
   snapshot(mapKey,now){
     return [...this.instances.values()].filter(m=>!mapKey||m.mapKey===mapKey).map(m=>({
       id:m.id,definitionId:m.definitionId,mapKey:m.mapKey,x:m.x,y:m.y,name:m.name,level:m.level,texture:m.texture,
-      active:m.active,hp:m.hp,maxHp:m.maxHp,respawnInMs:m.active?0:Math.max(0,m.respawnAt-now)
+      active:m.active,engaged:Boolean(m.engagedBy),hp:m.hp,maxHp:m.maxHp,respawnInMs:m.active?0:Math.max(0,m.respawnAt-now)
     }));
   }
 }

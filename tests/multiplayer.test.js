@@ -180,57 +180,83 @@ test('Zablokowany portal nie pozwala przejść przez ścianę',()=>{
   for(let i=0;i<400;i++)world.tick(i*50);
   assert.equal(p.mapKey,'mapa001');assert.ok(p.y+24<=1190);assert.equal(p.positionVersion,0);
 });
-test('Wspólny wilk: podejście, jedna śmierć, brak nagrody, dokładnie 60 s respawnu nawet bez graczy',()=>{
-  const world=new WorldSession(twoMaps()),a=world.join(),b=world.join(),m=world.monsters.get(wolfId);
-  const map=world.maps.get('mapa001'),before=JSON.stringify(a.character);
+const engage=(world,p,now)=>world.command(p.id,{type:'engageMonster',id:wolfId},now);
+const auto=(world,p,now,enabled=true)=>world.command(p.id,{type:'combatAuto',fightId:p.combat.id,enabled},now);
+const finish=(world,p,now)=>world.command(p.id,{type:'combatFinish',fightId:p.combat.id},now);
+const attack=(world,p,now,extra={})=>world.command(p.id,{type:'combatAttack',fightId:p.combat.id,turn:p.combat.fight.turns,skillId:null,...extra},now);
+
+test('Wspólny wilk: podejście do pojedynku, blokada drugiego gracza, EXP raz, respawn po 60 s',()=>{
+  const world=new WorldSession(twoMaps(),{random:()=>.5}),a=world.join(),b=world.join(),m=world.monsters.get(wolfId);
+  const map=world.maps.get('mapa001');
   assert.equal(map.clear(m.x,m.y),false);
-  assert.equal(world.command(a.id,{type:'testMonster',id:m.id},100),true);assert.equal(m.active,true);
-  const killed=runUntil(world,()=>!m.active,100);
-  assert.ok(Math.hypot(a.x-m.x,a.y-m.y)<=76);assert.equal(world.command(b.id,{type:'testMonster',id:m.id},killed),false);
-  assert.equal(JSON.stringify(a.character),before);
-  assert.deepEqual(world.snapshot(a.id).monsters,world.snapshot(b.id).monsters);
-  assert.equal(world.snapshot(a.id).monsters[0].respawnInMs,60000);
-  assert.equal(map.clear(m.x,m.y),true);
+  assert.equal(engage(world,a,100),true);assert.equal(m.active,true);assert.equal(a.combat,null);
+  const started=runUntil(world,()=>Boolean(a.combat),100);
+  assert.ok(Math.hypot(a.x-m.x,a.y-m.y)<=76);assert.equal(m.engagedBy,a.id);
+  assert.equal(m.hp,m.maxHp);assert.equal(a.character.experience,0);
+  assert.equal(engage(world,b,started),false);
+  assert.equal(world.command(a.id,{type:'go',x:200,y:200},started),false);
+  assert.equal(finish(world,a,started),false);
+  assert.equal(auto(world,a,started,true),true);
+  const killed=runUntil(world,()=>!m.active,started+50);
+  assert.equal(a.combat.fight.result,'win');assert.equal(a.character.experience,15);assert.equal(b.character.experience,0);
+  assert.equal(m.engagedBy,null);assert.equal(world.snapshot(a.id).monsters[0].respawnInMs,60000);
+  assert.equal(world.snapshot(a.id).monsters[0].hp,0);assert.deepEqual(world.snapshot(a.id).monsters,world.snapshot(b.id).monsters);
+  const oldFight=a.combat.id;
+  assert.equal(finish(world,a,killed),true);
+  assert.equal(world.command(a.id,{type:'combatFinish',fightId:oldFight},killed),false);
+  assert.equal(a.character.experience,15);assert.equal(map.clear(m.x,m.y),true);
   world.leave(a.id);world.leave(b.id);world.tick(killed+59999);assert.equal(m.active,false);
   world.tick(killed+60000);assert.equal(m.active,true);assert.equal(m.hp,m.maxHp);assert.equal(map.clear(m.x,m.y),false);
 });
 test('Respawn nie jest blokowany przez gracza na spawnie; korekta pozycji jest bezpieczna',()=>{
-  const world=new WorldSession(twoMaps()),p=world.join(),m=world.monsters.get(wolfId);
+  const world=new WorldSession(twoMaps(),{random:()=>.5}),p=world.join(),m=world.monsters.get(wolfId);
   Object.assign(p,{x:m.x-60,y:m.y});
-  assert.equal(world.command(p.id,{type:'testMonster',id:m.id},1000),true);
-  assert.equal(world.snapshot(p.id).monsters[0].respawnInMs,60000);
+  assert.equal(engage(world,p,1000),true);auto(world,p,1000);
+  const killed=runUntil(world,()=>!m.active,1050);
+  assert.equal(finish(world,p,killed),true);
   Object.assign(p,{x:m.x,y:m.y});
-  world.tick(60999);assert.equal(m.active,false);
-  world.tick(61000);assert.equal(m.active,true);assert.ok(world.map.clear(p.x,p.y));assert.equal(p.positionVersion,1);
+  world.tick(killed+59999);assert.equal(m.active,false);
+  world.tick(killed+60000);assert.equal(m.active,true);assert.ok(world.map.clear(p.x,p.y));assert.equal(p.positionVersion,1);
 });
-test('Potwór na innej mapie, nieznane ID i ściana między graczem a wilkiem blokują test pokonania',()=>{
+test('Potwór na innej mapie, nieznane ID i ściana między graczem a wilkiem blokują rozpoczęcie walki',()=>{
   const world=new WorldSession(twoMaps([{x:610,y:0,width:0.5,height:1280}]));
   const p=world.join(),m=world.monsters.get(wolfId);
   Object.assign(p,{x:m.x-70,y:m.y});
   assert.ok(world.map.clear(p.x,p.y));
-  assert.equal(world.canTestMonster(p,m),false);
-  world.command(p.id,{type:'testMonster',id:m.id},0);
+  assert.equal(world.canStartMonster(p,m),false);
+  engage(world,p,0);
   for(let i=0;i<100;i++)world.tick(i*50);
-  assert.equal(m.active,true);
-  assert.equal(world.command(p.id,{type:'testMonster',id:'brak'},5000),false);
+  assert.equal(m.active,true);assert.equal(p.combat,null);
+  assert.equal(world.command(p.id,{type:'engageMonster',id:'brak'},5000),false);
   Object.assign(p,{mapKey:'mapa002',x:m.x-60,y:m.y});
-  assert.equal(world.command(p.id,{type:'testMonster',id:m.id},5000),false);
-  assert.equal(parseCommand('{"type":"testMonster","id":42}'),null);
-  assert.deepEqual(parseCommand('{"type":"testMonster","id":"mapa001:wilk:1","hp":0,"xp":9000}'),{type:'testMonster',id:wolfId});
+  assert.equal(engage(world,p,5000),false);
+  assert.equal(parseCommand('{"type":"testMonster","id":"mapa001:wilk:1"}'),null);
+  assert.equal(parseCommand('{"type":"engageMonster","id":42}'),null);
+  assert.deepEqual(parseCommand('{"type":"engageMonster","id":"mapa001:wilk:1","hp":0,"xp":9000}'),{type:'engageMonster',id:wolfId});
 });
-test('Prawdziwy WebSocket: dwa okna synchronizują życie wilka, odrębne mapy i czat lokalny', {timeout:10000},async t=>{
-  const app=startMultiplayer({maps:twoMaps(),port:0});t.after(()=>app.close());
+test('Prawdziwy WebSocket: prywatny stan pojedynku, wspólne życie wilka, odrębne mapy i czat', {timeout:10000},async t=>{
+  const app=startMultiplayer({maps:twoMaps(),port:0,random:()=>.5});t.after(()=>app.close());
   await once(app.server,'listening');
   const url='ws://127.0.0.1:'+app.server.address().port+SOCKET_PATH;
   const a=connect(url),b=connect(url);t.after(()=>{a.ws.terminate();b.ws.terminate();});
   const [wa,wb]=await Promise.all([a.take(m=>m.type==='welcome'),b.take(m=>m.type==='welcome')]);
   const p=app.world.players.get(wa.selfId),wolf=app.world.monsters.get(wolfId);
   Object.assign(p,{x:wolf.x-60,y:wolf.y});
-  a.send({type:'testMonster',id:wolfId});
+  a.send({type:'engageMonster',id:wolfId});
+  const first=await a.take(m=>m.type==='combatState'&&m.state?.phase==='fight');
+  assert.equal(first.character.id,wa.selfId);assert.equal(first.state.result,null);
+  const busy=await b.take(m=>m.type==='snapshot'&&m.monsters[0]?.engaged===true);
+  assert.equal(busy.monsters[0].active,true);assert.equal('engagedBy' in busy.monsters[0],false);
+  b.send({type:'combatAuto',fightId:first.state.id,enabled:true});
+  await assert.rejects(b.take(m=>m.type==='combatState',150),/Nie otrzymano/);
+  a.send({type:'combatAuto',fightId:first.state.id,enabled:true});
+  const won=await a.take(m=>m.type==='combatState'&&m.state?.result==='win');
+  assert.equal(won.character.experience,15);assert.equal(won.state.reward,15);
+  a.send({type:'combatFinish',fightId:first.state.id});
+  const closed=await a.take(m=>m.type==='combatState'&&m.state===null);assert.equal(closed.character.experience,15);
   const [sa,sb]=await Promise.all([a.take(m=>m.type==='snapshot'&&m.monsters[0]?.active===false),b.take(m=>m.type==='snapshot'&&m.monsters[0]?.active===false)]);
   assert.equal(sa.monsters[0].hp,0);assert.equal(sb.monsters[0].hp,0);
   assert.ok(sa.monsters[0].respawnInMs<=60000);
-  // Przyspieszamy tylko zegar odrodzenia w teście integracyjnym.
   wolf.respawnAt=0;
   await Promise.all([a.take(m=>m.type==='snapshot'&&m.seq>sa.seq&&m.monsters[0]?.active===true),b.take(m=>m.type==='snapshot'&&m.seq>sb.seq&&m.monsters[0]?.active===true)]);
   Object.assign(p,{x:720,y:1200});
@@ -356,4 +382,119 @@ test('Transport klienta przekazuje pakiet historii po welcome', {timeout:5000},a
     WebSocketImpl:LocalSocket,onChatHistory:resolveHistory
   });t.after(()=>client.close());
   const packet=await got;assert.equal(packet.mapKey,'mapa001');assert.equal(client.ready,true);assert.deepEqual(packet.messages,[]);
+});
+
+test('Serwer rozlicza ręczne tury, blokuje powtórki, fałszywe umiejętności i cudze walki',()=>{
+  const world=new WorldSession(twoMaps(),{random:()=>.5}),a=world.join(),b=world.join(),m=world.monsters.get(wolfId);
+  Object.assign(a,{x:m.x-60,y:m.y});
+  assert.equal(engage(world,a,1000),true);
+  const c=a.combat,f=c.fight,initialHP=m.hp;
+  assert.equal(f.turn,'player');
+  assert.equal(attack(world,a,1000,{skillId:'nieznana'}),false);assert.equal(f.turns,0);
+  assert.equal(world.command(b.id,{type:'combatAttack',fightId:c.id,turn:0},1000),false);
+  assert.equal(attack(world,a,1000,{fightId:'zly'}),false);
+  assert.equal(attack(world,a,1000),true);assert.ok(m.hp<initialHP);
+  assert.equal(attack(world,a,1001,{turn:0}),false);
+  assert.equal(attack(world,a,1001),false);
+  assert.equal(world.command(a.id,{type:'combatFinish',fightId:c.id},1001),false);
+  assert.equal(world.command(a.id,{type:'move',direction:'left'},1001),false);
+  const at={x:a.x,y:a.y};world.tick(1349);assert.equal(f.turns,1);
+  world.tick(1350);assert.equal(f.turns,2);assert.equal(a.x,at.x);assert.equal(a.y,at.y);
+  assert.equal(f.turn,'player');
+  const deadline=c.deadline;
+  assert.equal(auto(world,a,1400,true),true);assert.equal(auto(world,a,1401,false),true);
+  assert.equal(c.deadline,deadline);
+  world.tick(deadline-1);assert.equal(f.turns,2);
+  world.tick(deadline);assert.equal(f.turns,3);
+  if(!f.result)assert.equal(auto(world,a,deadline,true),true);
+  const won=f.result?deadline:runUntil(world,()=>f.result==='win',deadline+50);
+  assert.equal(a.character.experience,15);
+  assert.equal(attack(world,a,won),false);assert.equal(a.character.experience,15);
+  assert.equal(finish(world,a,won),true);
+});
+test('Porażka przenosi do bazy, uwalnia wilka i kończy rekonwalescencję wyłącznie na serwerze',()=>{
+  const world=new WorldSession(twoMaps(),{random:()=>.5}),a=world.join(),m=world.monsters.get(wolfId);
+  Object.assign(a,{x:m.x-60,y:m.y});a.character.resources.hp.current=1;
+  assert.equal(engage(world,a,1000),true);auto(world,a,1000);
+  const lost=runUntil(world,()=>a.combat?.fight.result==='loss',1050);
+  assert.equal(a.character.resources.hp.current,0);assert.equal(a.character.experience,0);
+  assert.equal(m.active,true);assert.equal(m.engagedBy,null);assert.equal(m.hp,m.maxHp);
+  assert.equal(finish(world,a,lost),true);assert.equal(a.mapKey,'mapa002');assert.equal(a.combat.phase,'recovery');
+  assert.equal(world.command(a.id,{type:'move',direction:'right'},lost+100),false);
+  world.tick(lost+59999);assert.equal(a.character.resources.hp.current,0);
+  world.tick(lost+60000);assert.equal(a.combat,null);assert.equal(a.character.resources.hp.current,a.character.resources.hp.max);
+});
+test('Rozłączenie w trakcie pojedynku zwalnia rezerwację potwora bez EXP i bez respawnu',()=>{
+  const world=new WorldSession(twoMaps(),{random:()=>.5}),a=world.join(),b=world.join(),m=world.monsters.get(wolfId);
+  Object.assign(a,{x:m.x-60,y:m.y});Object.assign(b,{x:m.x-64,y:m.y});
+  engage(world,a,1000);attack(world,a,1000);assert.ok(m.hp<m.maxHp);
+  world.leave(a.id);assert.equal(a.character.experience,0);assert.equal(m.engagedBy,null);assert.equal(m.hp,m.maxHp);assert.equal(m.active,true);
+  assert.equal(engage(world,b,1100),true);assert.equal(m.engagedBy,b.id);
+});
+test('Protokół przyjmuje wyłącznie intencję ataku, numer tury, identyfikator walki i dozwolone typy',()=>{
+  const id='00000000-0000-4000-8000-000000000001';
+  assert.deepEqual(parseCommand(JSON.stringify({type:'combatAttack',fightId:id,turn:0,damage:10000,xp:9000,side:'monster',skillId:null})),
+    {type:'combatAttack',fightId:id,turn:0,skillId:null});
+  for(const cmd of [{type:'combatAttack',fightId:id,turn:-1},{type:'combatAuto',fightId:id,enabled:'true'},
+    {type:'combatAttack',fightId:id,turn:0,skillId:1},{type:'combatFinish',fightId:'brak'},{type:'killMonster',id:wolfId}]){
+    assert.equal(parseCommand(JSON.stringify(cmd)),null);
+  }
+});
+test('Widok walki online korzysta z istniejącej areny i logu, ale nie posiada metody obliczania ataku',async()=>{
+  const {default:OnlineFightView}=await import('../src/multiplayer/OnlineFightView.js');
+  const {arenaLayout}=await import('../src/ui/ArenaLayout.js');
+  const {combatLogLines}=await import('../src/ui/CombatLog.js');
+  const world=new WorldSession(twoMaps(),{random:()=>.5}),a=world.join(),m=world.monsters.get(wolfId);
+  Object.assign(a,{x:m.x-60,y:m.y});engage(world,a,1000);
+  const view=new OnlineFightView(JSON.parse(JSON.stringify(world.combat.packet(a,1000).state)));
+  assert.equal(view.turn,'player');assert.equal(view.actor('monster').resources.hp.current,40);
+  assert.equal(typeof view.attack,'undefined');assert.equal(view.getTarget('player'),'monster');
+  assert.equal(arenaLayout(view,{x:0,y:0,width:400,height:300}).length,2);
+  assert.equal(view.canUseSkill('player','crush'),false);
+  attack(world,a,1000);
+  const next=new OnlineFightView(JSON.parse(JSON.stringify(world.combat.packet(a,1000).state)));
+  assert.ok(next.actor('monster').resources.hp.current<40);
+  assert.ok(next.log.every(e=>combatLogLines(e).length>0));
+  assert.equal(view.actor('monster').resources.hp.current,40);
+});
+
+test('Łupy z tabeli trafiają wyłącznie do torby zwycięzcy i tylko raz; wilk bez wpisów nic nie daje',()=>{
+  const world=new WorldSession(twoMaps(),{random:()=>.5}),a=world.join(),b=world.join(),m=world.monsters.get(wolfId);
+  const qty=p=>p.inventory.pages.flat().filter(e=>e?.id==='health_small').reduce((n,e)=>n+e.quantity,0);
+  const before=qty(a),other=qty(b);
+  Object.assign(a,{x:m.x-60,y:m.y});engage(world,a,1000);
+  // Wpis tylko w teście, bez zmieniania produkcyjnej tabeli wilka.
+  a.combat.fight.actor('monster').loot=[{id:'health_small',quantity:2,chance:100},{id:'health_large',quantity:3,chance:0}];
+  auto(world,a,1000);const won=runUntil(world,()=>a.combat.fight.result==='win',1050);
+  assert.equal(qty(a),before+2);assert.equal(qty(b),other);
+  assert.deepEqual(a.combat.loot,[{id:'health_small',quantity:2}]);
+  for(let i=0;i<10;i++)world.tick(won+i*50);
+  assert.equal(qty(a),before+2);assert.equal(a.character.experience,15);
+});
+test('Adapter klienta pokazuje walkę z decyzji serwera, wysyła intencje, zamyka dopiero po potwierdzeniu',async()=>{
+  const {default:OnlineScene}=await import('../src/multiplayer/OnlineScene.js');
+  const sent=[],events=[];
+  const scene={combat:null,combatPanel:null,combatSelection:null,time:{now:0},input:{keyboard:{resetKeys(){}}},
+    zatrzymajRuch(){},zamknijPanelWalki(){events.push('close');this.combatPanel=null;}};
+  const adapter=Object.assign(Object.create(OnlineScene.prototype),{
+    scene,combatVersion:0,combatId:null,combatPhase:null,net:{send(c){sent.push(c);return true;}},
+    applyCharacter(c){scene.postacGracza=c;},
+    createCombatPanel(){events.push('open');return {
+      renderFight(f){events.push(f.result??'fight');},renderRecovery(seconds){events.push(seconds);}
+    };}
+  });
+  const world=new WorldSession(twoMaps(),{random:()=>.5}),a=world.join(),m=world.monsters.get(wolfId);
+  Object.assign(a,{x:m.x-60,y:m.y});engage(world,a,1000);
+  const packet=()=>JSON.parse(JSON.stringify(world.combat.packet(a,world.now)));
+  adapter.applyCombat(packet());assert.deepEqual(events,['open','fight']);
+  assert.equal(adapter.attack(),true);assert.equal(sent[0].type,'combatAttack');
+  assert.equal(a.combat.fight.turns,0); // sam klik klienta nie zmienia serwera
+  assert.equal(world.command(a.id,sent[0],1000),true);
+  adapter.applyCombat(packet());assert.equal(scene.combat.turns,1);
+  assert.equal(adapter.toggleAuto(),true);world.command(a.id,sent.at(-1),1000);
+  const won=runUntil(world,()=>a.combat.fight.result==='win',1050);
+  adapter.applyCombat(packet());assert.equal(scene.combat.result,'win');assert.equal(scene.postacGracza.experience,15);
+  assert.equal(adapter.finishCombat(),true);assert.notEqual(scene.combatPanel,null);
+  world.command(a.id,sent.at(-1),won);adapter.applyCombat(packet());
+  assert.equal(scene.combatPanel,null);assert.equal(scene.combat,null);assert.equal(events.at(-1),'close');
 });

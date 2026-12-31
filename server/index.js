@@ -7,8 +7,8 @@ import {WorldSession} from './WorldSession.js';
 import {ChatHistory} from './ChatHistory.js';
 import {PROTOCOL_VERSION,SOCKET_PATH,TICK_MS,parseCommand} from '../src/multiplayer/Protocol.js';
 
-export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.now}={}){
-  const world=new WorldSession(maps??map??loadWorldMaps());
+export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.now,random=Math.random}={}){
+  const world=new WorldSession(maps??map??loadWorldMaps(),{random});
   const history=new ChatHistory({clock:chatClock});
   const server=http.createServer((req,res)=>{
     res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8'});res.end('Ardea – lokalny serwer WebSocket.');
@@ -16,7 +16,7 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
   // Tryb wyłącznie lokalny, bez logowania. Nie wystawiać publicznie.
   const wss=new WebSocketServer({noServer:true,maxPayload:1024,perMessageDeflate:false});
   const clients=new Map();
-  const send=(ws,message)=>{if(ws.readyState===WebSocket.OPEN&&ws.bufferedAmount<64*1024)ws.send(JSON.stringify(message));};
+  const send=(ws,message)=>{if(ws.readyState!==WebSocket.OPEN||ws.bufferedAmount>=64*1024)return false;ws.send(JSON.stringify(message));return true;};
   const broadcast=(message,mapKey=null)=>{for(const [ws,c] of clients)if(!mapKey||world.players.get(c.id)?.mapKey===mapKey)send(ws,message);};
   server.on('upgrade',(req,socket,head)=>{
     let localOrigin=false;
@@ -25,7 +25,7 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
     wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));
   });
   wss.on('connection',ws=>{
-    const p=world.join();const c={id:p.id,lastGo:-Infinity,lastChat:-Infinity,windowAt:performance.now(),count:0,alive:true,chatMap:p.mapKey};
+    const p=world.join();const c={id:p.id,lastGo:-Infinity,lastChat:-Infinity,windowAt:performance.now(),count:0,alive:true,chatMap:p.mapKey,combatVersion:p.combatVersion};
     clients.set(ws,c);
     ws.on('error',()=>ws.terminate());
     ws.on('pong',()=>{c.alive=true;});
@@ -38,7 +38,7 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
       if(++c.count>50){ws.close(1008,'Za dużo wiadomości');return;}
       if(binary)return;
       const cmd=parseCommand(data.toString('utf8'));if(!cmd)return;
-      if(cmd.type==='go'||cmd.type==='testMonster'){
+      if(cmd.type==='go'||cmd.type==='engageMonster'){
         if(now-c.lastGo<200)return;c.lastGo=now;
       }
       if(cmd.type==='chat'){
@@ -46,7 +46,7 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
         const message=history.add(p,cmd);
         broadcast(message,message.mapKey);return;
       }
-      if(!world.command(p.id,cmd,now)&&cmd.type==='testMonster')send(ws,{type:'chat',nickname:'System',channel:'System',body:'Potwór jest niedostępny.'});
+      if(!world.command(p.id,cmd,now)&&cmd.type==='engageMonster')send(ws,{type:'chat',nickname:'System',channel:'System',body:'Potwór jest niedostępny lub już walczy.'});
     });
     ws.on('close',()=>{clients.delete(ws);world.leave(p.id);});
   });
@@ -55,6 +55,7 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
     for(const [ws,c] of clients){
       const p=world.players.get(c.id);if(!p)continue;
       send(ws,world.snapshot(c.id));
+      if(c.combatVersion!==p.combatVersion&&send(ws,world.combat.packet(p,world.now)))c.combatVersion=p.combatVersion;
       if(c.chatMap!==p.mapKey&&ws.readyState===WebSocket.OPEN&&ws.bufferedAmount<64*1024){
         send(ws,history.snapshot(p.mapKey));c.chatMap=p.mapKey;
       }

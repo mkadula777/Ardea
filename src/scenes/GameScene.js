@@ -276,7 +276,7 @@ class GameScene extends Phaser.Scene {
 
       if(this.multiplayerMode){
         const monster=this.potwory.find(m=>m.aktywny&&currentlyOver?.includes(m.obiekt));
-        if(monster){this.onlineScene?.testMonster(monster.instanceId);return;}
+        if(monster){this.onlineScene?.engageMonster(monster.instanceId);return;}
         const p=kamera.getWorldPoint(pointer.x,pointer.y);
         this.onlineScene?.go(p.x,p.y);
         return;

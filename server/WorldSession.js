@@ -3,39 +3,44 @@ import {createCharacterState} from '../src/game/CharacterState.js';
 import {DIRECTIONS, MAP_KEY, PLAYER_SPEED, INPUT_TIMEOUT_MS,TICK_MS} from '../src/multiplayer/Protocol.js';
 import {connectedMap,playerTouchesPortal,portalArrival} from '../src/world/PortalGeometry.js';
 import {WorldMonsters} from './WorldMonsters.js';
+import {WorldCombat} from './WorldCombat.js';
+import PlayerStats from '../src/player/PlayerStats.js';
 
 export class WorldSession{
-  constructor(mapOrMaps){
+  constructor(mapOrMaps,options={}){
     this.maps=mapOrMaps instanceof Map?mapOrMaps:new Map([[MAP_KEY,mapOrMaps]]);
     this.map=this.maps.get(MAP_KEY);if(!this.map)throw new Error('Brak mapy startowej.');
     this.players=new Map();this.nextNumber=1;this.sequence=0;this.now=0;
     this.monsters=new WorldMonsters(this.maps);
+    this.combat=new WorldCombat(this,options);
   }
   join(){
     const id=randomUUID(),nickname='Gracz '+this.nextNumber++;
-    const {character}=createCharacterState({id,nickname});
+    const {character,inventory}=createCharacterState({id,nickname});
     const pos=this.map.spawnPoint([...this.players.values()].filter(p=>p.mapKey===MAP_KEY));
     if(!pos)throw new Error('Brak miejsca na postać.');
-    const p={id,nickname,character,mapKey:MAP_KEY,...pos,direction:'down',moving:false,input:null,inputAt:0,
+    const p={id,nickname,character,inventory,combat:null,combatVersion:0,mapKey:MAP_KEY,...pos,direction:'down',moving:false,input:null,inputAt:0,
       route:[],targetMonster:null,positionVersion:0};
     this.players.set(id,p);return p;
   }
-  leave(id){this.players.delete(id);}
+  leave(id){const p=this.players.get(id);if(p)this.combat.disconnect(p);this.players.delete(id);}
   stop(p){p.input=null;p.route=[];p.targetMonster=null;p.moving=false;}
-  canTestMonster(p,m){
-    if(!m?.active||m.mapKey!==p.mapKey)return false;
+  canStartMonster(p,m){
+    if(!m?.active||m.engagedBy||m.mapKey!==p.mapKey||p.combat||!PlayerStats.isAlive(p.character))return false;
     const map=this.maps.get(p.mapKey);
     return Math.hypot(p.x-m.x,p.y-m.y)<=76&&
       map.clearSight({x:p.x,y:p.y+16},{x:m.x,y:m.y+15});
   }
-  tryDefeat(p,m,now){
-    if(!this.canTestMonster(p,m))return false;
-    // Tylko lokalny test wspólnego świata; brak walki, EXP i łupów.
-    this.stop(p);return this.monsters.defeat(m.id,now);
+  tryStartCombat(p,m,now){
+    return this.combat.start(p,m,now);
   }
   command(id,cmd,now){
     const p=this.players.get(id);if(!p||!cmd)return false;
     this.now=Math.max(this.now,now);
+    now=this.now;
+    if(['combatAttack','combatAuto','combatFinish'].includes(cmd.type))return this.combat.command(p,cmd,now);
+    if(p.combat){if(cmd.type==='stop'){this.stop(p);return true;}return false;}
+    if(!PlayerStats.isAlive(p.character))return false;
     const map=this.maps.get(p.mapKey);
     switch(cmd.type){
       case 'move':
@@ -57,10 +62,10 @@ export class WorldSession{
         }else p.route=map.route(p,cmd);
         return true;
       case 'stop':this.stop(p);return true;
-      case 'testMonster':{
+      case 'engageMonster':{
         const m=this.monsters.get(cmd.id);
-        if(!m?.active||m.mapKey!==p.mapKey)return false;
-        if(this.tryDefeat(p,m,now))return true;
+        if(!m?.active||m.engagedBy||m.mapKey!==p.mapKey||p.combat||!PlayerStats.isAlive(p.character))return false;
+        if(this.tryStartCombat(p,m,now))return true;
         this.stop(p);p.route=map.route(p,m);
         if(!p.route.length)return false;
         p.targetMonster=m.id;return true;
@@ -89,12 +94,13 @@ export class WorldSession{
         const dest=map.nearest(p,q=>!playerTouchesPortal(q,map.portal));
         if(dest){this.stop(p);Object.assign(p,dest);p.positionVersion++;}
       }
+      if(p.combat){this.combat.tick(p,now);this.stop(p);continue;}
       let dx=0,dy=0,limit=PLAYER_SPEED*TICK_MS/1000;
       if(p.input&&now-p.inputAt>=INPUT_TIMEOUT_MS)p.input=null;
       if(p.targetMonster){
         const m=this.monsters.get(p.targetMonster);
-        if(!m?.active||m.mapKey!==p.mapKey)this.stop(p);
-        else if(this.tryDefeat(p,m,now))continue;
+        if(!m?.active||m.engagedBy||m.mapKey!==p.mapKey)this.stop(p);
+        else if(this.tryStartCombat(p,m,now))continue;
       }
       if(p.input)[dx,dy]=DIRECTIONS[p.input];
       else if(p.route.length){
@@ -117,7 +123,7 @@ export class WorldSession{
       if(this.transition(p,map))continue;
       if(p.targetMonster){
         const m=this.monsters.get(p.targetMonster);
-        if(!this.tryDefeat(p,m,now)&&!p.route.length)p.targetMonster=null;
+        if(!this.tryStartCombat(p,m,now)&&!p.route.length)p.targetMonster=null;
       }
     }
     this.sequence++;
