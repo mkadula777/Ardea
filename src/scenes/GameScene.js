@@ -10,6 +10,8 @@ import CharacterPanel from '../ui/CharacterPanel.js';
 import GraphicsSettings from '../ui/GraphicsSettings.js';
 import ChatPanel from '../ui/ChatPanel.js';
 import MapPanel from '../ui/MapPanel.js';
+import ItemPanel from '../ui/ItemPanel.js';
+import { ITEM_LIST } from '../items/ItemCatalog.js';
 import { attachTilesets } from '../world/MapCatalog.js';
 import MonsterData from '../monsters/MonsterData.js';
 import CombatManager from '../combat/CombatManager.js';
@@ -43,6 +45,8 @@ class GameScene extends Phaser.Scene {
     this.inniGracze = new Map();
     this.worldMapOpen = false;
     this.mapPanel = null;
+    this.itemPanel = null;
+    this.inventoryBusy = false;
     this.combat = null;
     this.combatPanel = null;
     this.celPotwora = null;
@@ -77,6 +81,7 @@ class GameScene extends Phaser.Scene {
   }
 
   preload() {
+    for(const d of ITEM_LIST)this.load.image(d.texture,d.asset);
     this.load.spritesheet('hero', '/assets/charakters/postac.png', {
       frameWidth: 32,
       frameHeight: 48
@@ -228,7 +233,7 @@ class GameScene extends Phaser.Scene {
     this.starzec.setInteractive({ useHandCursor: true });
 
     this.starzec.on('pointerdown', () => {
-      if (this.worldMapOpen || this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
+      if (this.inventoryBusy || this.worldMapOpen || this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
 
       this.celPotwora = null;
       this.sterowanieReczne = false;
@@ -240,7 +245,7 @@ class GameScene extends Phaser.Scene {
 
     // Kliknięcie potwora rozpoczyna podejście; pozostałe kliknięcia służą do ruchu.
     this.input.on('pointerdown', (pointer, currentlyOver) => {
-      if (this.worldMapOpen || this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
+      if (this.inventoryBusy || this.worldMapOpen || this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
       const kamera = this.cameras.main;
       if (pointer.x < kamera.x || pointer.x >= kamera.x + kamera.width ||
           pointer.y < kamera.y || pointer.y >= kamera.y + kamera.height) return;
@@ -268,6 +273,7 @@ class GameScene extends Phaser.Scene {
     this.inicjalizujUstawieniaGrafiki();
     this.chatPanel = new ChatPanel(this);
     this.mapPanel = new MapPanel(this,this.chatPanel.root);
+    this.itemPanel = new ItemPanel(this,this.chatPanel.root);
   }
 
   // =====================================================
@@ -556,7 +562,7 @@ class GameScene extends Phaser.Scene {
       this.player,
       this.przejscieStrefa,
       () => {
-        if (this.transitionInProgress || this.combatPanel || this.worldMapOpen) return;
+        if (this.transitionInProgress || this.combatPanel || this.worldMapOpen || this.inventoryBusy) return;
 
         this.transitionInProgress = true;
 
@@ -876,8 +882,10 @@ class GameScene extends Phaser.Scene {
     this.dopasujRozmiarOkna(time);
     this.aktualizujRespawnPotworow();
     this.mapPanel?.update(time);
+    this.odswiezPozycjeNaPanelu();
+    this.itemPanel?.update(time);
     if (this.aktualizujWalke()) return;
-    if (this.worldMapOpen) {
+    if (this.worldMapOpen || this.inventoryBusy) {
       this.player.setVelocity(0,0);
       this.player.anims.stop();
       return;

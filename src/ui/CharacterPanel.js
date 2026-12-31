@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { Theme, LAYOUT } from './Theme.js';
 import PlayerStats from '../player/PlayerStats.js';
 import { mapInfo } from '../world/MapCatalog.js';
+import InventorySystem from '../items/InventorySystem.js';
+import { itemDefinition, RARITIES } from '../items/ItemCatalog.js';
 
 const CharacterPanel = {
   utworzPanelPostaci() {
@@ -32,29 +34,37 @@ const CharacterPanel = {
     // Kolejność jak w V3.1: nick i profesja, EXP, następnie HP, przed EQ.
     dodaj(this.add.rectangle(180, 18, 336, 26, 0x49301f).setStrokeStyle(1, 0xc5a477));
     this.tekstNickuPostaci = this.dodajTekstPostaci(180, 18, this.postacGracza.nickname + ' (' + this.postacGracza.level + ')', 22, '#ffdf94', true, dodaj);
-    this.tekstPoziomuPostaci = this.dodajTekstPostaci(180, 42, '', 13, '#d8bd94', false, dodaj);
-    this.pasekEXPPostaci = this.dodajPasekPostaci(180, 52, 'Doświadczenie', 0, 100, 0xc5a052, dodaj);
-    this.pasekHPPostaci = this.dodajPasekPostaci(180, 80, 'Punkty życia', 0, 100, 0xa63832, dodaj);
-
-    // Nazwa lokacji pozostaje na panelu również podczas walki i mapy świata.
-    const przesuniecie=LAYOUT.mapNameRow;
-    dodaj(this.add.rectangle(180,115,336,14,0x493628).setStrokeStyle(1,0xb9956c));
-    this.tekstNazwyMapy=this.dodajTekstPostaci(180,115,'',11,'#fff0bd',true,dodaj);
+    // Jedna linia pod nickiem: 40% profesja / 60% lokacja i pozycja.
+    const rowLeft=12,rowWidth=336,professionWidth=rowWidth*2/5,locationWidth=rowWidth*3/5;
+    const classX=rowLeft+professionWidth/2,locationX=rowLeft+professionWidth+locationWidth/2,rowY=43;
+    dodaj(this.add.rectangle(classX,rowY,professionWidth,18,0x493628).setStrokeStyle(1,0xb9956c));
+    dodaj(this.add.rectangle(locationX,rowY,locationWidth,18,0x493628).setStrokeStyle(1,0xb9956c));
+    this.tekstPoziomuPostaci = this.dodajTekstPostaci(classX,rowY,'',13,'#fff0bd',true,dodaj);
+    this.tekstNazwyMapy=this.dodajTekstPostaci(locationX,rowY,'',11,'#fff0bd',false,dodaj);
+    this.szerokoscPolaLokacji=locationWidth-10;
     this.aktualizujNazweMapy(mapInfo(this.currentMapKey||'mapa001',this.currentMap).name);
+
+    // Paski o 6 px niżej; dolny koniec HP na 112, EQ zaczyna się na 127.
+    this.pasekEXPPostaci = this.dodajPasekPostaci(180,58,'Doświadczenie',0,100,0xc5a052,dodaj);
+    this.pasekHPPostaci = this.dodajPasekPostaci(180,86,'Punkty życia',0,100,0xa63832,dodaj);
+
+    // Zachowujemy dotychczasowe pozycje EQ/torby/czatu, bez starego paska lokacji.
+    const przesuniecie=LAYOUT.mapNameRow;
 
     // Dwa środkowe sloty są symetryczne (odstęp 4 px). Wszystkie 38x38.
     [
       [73, 130, 'H', 'Hełm', 'helmet'],
       [52, 172, 'N', 'Naszyjnik', 'necklace'],
       [94, 172, 'P', 'Pierścień', 'ring'],
-      [31, 214, 'B', 'Broń lewa', 'weaponLeft'],
+      [31, 214, 'B', 'Broń główna', 'weaponRight'],
       [73, 214, 'Z', 'Zbroja', 'armor'],
-      [115, 214, 'B', 'Broń prawa', 'weaponRight'],
+      [115, 214, 'P', 'Wyposażenie pomocnicze', 'weaponLeft'],
       [73, 256, 'B', 'Buty', 'boots'],
       [115, 256, '✦', 'Błogosławieństwo', 'blessing']
     ].forEach(([x, y, symbol, nazwa, key]) => this.dodajSlotPostaci(x, y+przesuniecie, symbol, nazwa, dodaj, key));
 
-    this.ekwipunekStrony = [Array(36).fill(null), Array(36).fill(null)];
+    this.inventorySystem = new InventorySystem(this.postacGracza,{starter:true});
+    this.ekwipunekStrony = this.inventorySystem.pages;
     this.aktywnaStronaEkwipunku = 0;
     this.polaEkwipunku = [];
     this.przyciskiZakladekEkwipunku = [];
@@ -77,9 +87,7 @@ const CharacterPanel = {
         const x=startX+(indeks%6)*rozmiar+16, y=startY+Math.floor(indeks/6)*rozmiar+16;
         const slot=dodaj(this.add.rectangle(x,y,rozmiar,rozmiar,0x383c3e).setStrokeStyle(1,0x667074));
         slot.setInteractive({useHandCursor:true});
-        slot.on('pointerover',()=>slot.setFillStyle(0x51575a));
-        slot.on('pointerout',()=>slot.setFillStyle(0x383c3e));
-        slot.on('pointerdown',(p,x,y,event)=>{event.stopPropagation();console.log('Torba:',strona+1,'Miejsce:',indeks+1,this.ekwipunekStrony[strona][indeks]);});
+        slot.on('pointerdown',(p,x,y,event)=>event.stopPropagation());
         this.polaEkwipunku.push({slot,strona,indeks,ikona:null,kluczIkony:null});
       }
     }
@@ -90,10 +98,35 @@ const CharacterPanel = {
   },
 
   aktualizujNazweMapy(name) {
-    if(!this.tekstNazwyMapy)return;
+    this.nazwaBiezacejMapy=typeof name==='string'&&name.trim()?name.trim():'Mapa';
+    this.odswiezPozycjeNaPanelu(true);
+  },
+
+  odswiezPozycjeNaPanelu(force=false) {
     const label=this.tekstNazwyMapy;
-    label.setText(name).setScale(1);
-    if(label.width>326)label.setScale(326/label.width);
+    if(!label)return;
+    const name=this.nazwaBiezacejMapy??'Mapa';
+    const p=this.player?.body?.center??this.player;
+    const map=this.currentMap;
+    let suffix='';
+    if(p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&map){
+      const tx=map.tileWidth||32,ty=map.tileHeight||32;
+      const x=Math.max(0,Math.min((map.width||Infinity)-1,Math.floor(p.x/tx)));
+      const y=Math.max(0,Math.min((map.height||Infinity)-1,Math.floor(p.y/ty)));
+      suffix=' '+x+', '+y;
+    }
+    const full=name+suffix;
+    // Phaser przebudowuje teksturę napisu tylko gdy gracz zmieni kafelek.
+    if(!force&&this.ostatniaLokacjaNaPanelu===full)return;
+    this.ostatniaLokacjaNaPanelu=full;this.tekstPelnejLokacji=full;
+    label.setScale(1);label.setText(full);
+    // Długą nazwę skracamy, ale zawsze zachowujemy współrzędne w całości.
+    let short=name;
+    while(label.width>this.szerokoscPolaLokacji&&short.length>1){
+      short=short.slice(0,-1);
+      label.setText(short.trimEnd()+'…'+suffix);
+    }
+    if(label.width>this.szerokoscPolaLokacji)label.setScale(this.szerokoscPolaLokacji/label.width);
   },
 
   odswiezPanelPostaci() {
@@ -103,8 +136,9 @@ const CharacterPanel = {
     // Dłuższy nick lub wielocyfrowy poziom nie wychodzi poza ramkę.
     this.tekstNickuPostaci.setScale(1);
     if(this.tekstNickuPostaci.width > 326) this.tekstNickuPostaci.setScale(326 / this.tekstNickuPostaci.width);
-    // Profesja samodzielnie, poniżej nicku z poziomem.
+    // Profesja wycentrowana w lewej, węższej części wiersza.
     this.tekstPoziomuPostaci.setText(PlayerStats.getProfessionName(character));
+    this.odswiezPozycjeNaPanelu();
     this.aktualizujPasekPostaci(this.pasekEXPPostaci, character.experience, character.experienceRequired);
     this.aktualizujPasekPostaci(this.pasekHPPostaci, hp.current, hp.max);
     this.tekstZlota.setText(Number(character.gold ?? 0).toLocaleString('pl-PL')).setScale(1);
@@ -112,6 +146,7 @@ const CharacterPanel = {
     const stats = PlayerStats.getStats(character);
     this.odswiezStatystykiPostaci(stats);
     this.odswiezIkonyPrzedmiotow();
+    this.itemPanel?.refresh();
   },
 
   utworzStatystykiPostaci() {
@@ -192,26 +227,24 @@ const CharacterPanel = {
       const visible = pole.strona === numer;
       pole.slot.setVisible(visible);
       pole.slot.input.enabled=visible;
-      pole.slot.setFillStyle(0x383c3e);
       pole.ikona?.setVisible(visible);
+      pole.licznik?.setVisible(visible && (this.ekwipunekStrony[pole.strona][pole.indeks]?.quantity??0)>1);
     });
     this.przyciskiZakladekEkwipunku.forEach((zakladka, indeks) => {
       const aktywna = indeks === numer;
       zakladka.tlo.setFillStyle(aktywna ? 0x987044 : 0x493628);
       zakladka.napis.setColor(aktywna ? '#fff0bd' : '#d8bd94');
     });
+    this.odswiezIkonyPrzedmiotow();
+    this.itemPanel?.refresh();
   },
 
   dodajPrzedmiotDoEkwipunku(przedmiot) {
-    for (let strona = 0; strona < 2; strona++) {
-      const wolneMiejsce = this.ekwipunekStrony[strona].findIndex(miejsce => miejsce === null);
-      if (wolneMiejsce !== -1) {
-        this.ekwipunekStrony[strona][wolneMiejsce] = przedmiot;
-        this.odswiezIkonyPrzedmiotow();
-        return { strona: strona + 1, miejsce: wolneMiejsce + 1 };
-      }
-    }
-    return false;
+    const result=this.inventorySystem.add(typeof przedmiot==='string'?przedmiot:przedmiot?.id,przedmiot?.quantity??1);
+    if(!result.ok)return false;
+    this.odswiezIkonyPrzedmiotow();
+    this.itemPanel?.refresh();
+    return {strona:result.page+1,miejsce:result.index+1};
   },
 
   // Jeden asset PNG, dwa rozmiary renderowania. Nie wymaga drugiego pliku.
@@ -223,13 +256,22 @@ const CharacterPanel = {
     }
     for (const pole of this.polaWyposazenia || []) {
       this.ustawIkonePrzedmiotu(pole, this.postacGracza.equipment[pole.key], 36, true);
+      if(pole.key==='weaponLeft'){
+        const main=itemDefinition(this.postacGracza.equipment.weaponRight);
+        pole.napis.setText(main?.weaponCategory==='twoHanded'?'—':main?.weaponCategory==='ranged'?'A':'P');
+      }
       pole.napis.setVisible(!pole.ikona);
     }
   },
 
   ustawIkonePrzedmiotu(pole, przedmiot, rozmiar, visible) {
-    const texture = przedmiot?.texture;
-    const frame = przedmiot?.frame;
+    const def=itemDefinition(przedmiot);
+    const rarity=def?RARITIES[def.rarity]:null;
+    const kolor=hex=>parseInt(hex.slice(1),16);
+    pole.slot.setFillStyle(rarity?kolor(rarity.bg):0x383c3e);
+    pole.slot.setStrokeStyle(1,rarity?kolor(rarity.border):0x667074);
+    const texture = def?.texture;
+    const frame = def?.frame;
     const klucz = texture && this.textures.exists(texture) ? texture + ':' + (frame ?? '') : null;
     if (klucz !== pole.kluczIkony) {
       if (pole.ikona) {
@@ -247,6 +289,15 @@ const CharacterPanel = {
       }
     }
     pole.ikona?.setVisible(visible);
+    // Liczba sztuk tylko dla stosów, nad ikoną, nie pod nią.
+    const count=przedmiot?.quantity??0;
+    if(count>1&&!pole.licznik){
+      pole.licznik=this.dodajElementPostaci(this.add.text(pole.slot.x+15,pole.slot.y+15,String(count),{
+        fontFamily:'Arial,sans-serif',fontSize:'10px',fontStyle:'bold',color:'#ffffff',
+        stroke:'#181818',strokeThickness:2
+      }).setOrigin(1,1)).setDepth(15004);
+    }
+    if(pole.licznik){pole.licznik.setText(String(count));pole.licznik.setVisible(visible&&count>1);}
   },
 
   dodajTekstPostaci(x, y, tekst, rozmiar, kolor, pogrubienie, dodaj) {
@@ -305,10 +356,8 @@ const CharacterPanel = {
     const slot = dodaj(this.add.rectangle(x, y, 38, 38, 0x383c3e).setStrokeStyle(1, 0x667074));
     const napis = this.dodajTekstPostaci(x, y, symbol, 13, '#ad9479', true, dodaj);
     slot.setInteractive({ useHandCursor: true });
-    slot.on('pointerover', () => slot.setFillStyle(0x51575a));
-    slot.on('pointerout', () => slot.setFillStyle(0x383c3e));
-    slot.on('pointerdown', () => console.log('Slot wyposażenia:', nazwa));
-    this.polaWyposazenia.push({ slot, napis, key, ikona: null, kluczIkony: null });
+    slot.on('pointerdown',(p,x,y,event)=>event.stopPropagation());
+    this.polaWyposazenia.push({ slot, napis, key, nazwa, ikona: null, kluczIkony: null });
   }
 };
 

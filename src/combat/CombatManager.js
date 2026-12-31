@@ -188,6 +188,8 @@ const CombatManager = {
       hp.current = hp.max;
     }
     this.combat = null;
+    PlayerStats.restoreCombatResources(this.postacGracza);
+    this.odswiezPanelPostaci();
     this.zamknijPanelWalki();
     if (result === 'loss') {
       this.przelaczNaMape2();

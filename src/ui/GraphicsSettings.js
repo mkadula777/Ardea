@@ -176,6 +176,7 @@ const GraphicsSettings = {
     // Zoom kamery UI odbywa się wokół środka ekranu.
     this.chatPanel?.sync();
     this.mapPanel?.sync();
+    this.itemPanel?.sync();
   },
 
   zmienUstawieniaGrafiki(mapa, interfejs) {

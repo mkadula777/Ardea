@@ -345,6 +345,12 @@ const PlayerStats = {
 
   },
 
+  // Po walce automatycznie wracają mana i energia, ale nie HP.
+  restoreCombatResources(character) {
+    this.updateResources(character);
+    for(const key of ['mana','energy'])character.resources[key].current=character.resources[key].max;
+  },
+
   // ==================================================
   // SPRAWDZANIE CZY POSTAĆ ŻYJE
   // ==================================================
