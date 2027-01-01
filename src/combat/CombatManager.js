@@ -102,6 +102,7 @@ const CombatManager = {
   },
 
   zatwierdzCeleUmiejetnosci(){
+    if(this.multiplayerMode)return this.onlineScene?.confirmTargets();
     const selection=this.combatSelection,fight=this.combat;
     if(!selection||!fight)return;
     this.combatSelection=null;

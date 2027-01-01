@@ -1,7 +1,7 @@
-﻿import {PROTOCOL_VERSION,SOCKET_PATH} from './Protocol.js';
+import {PROTOCOL_VERSION,SOCKET_PATH} from './Protocol.js';
 
 export default class MultiplayerClient {
-  constructor({onWelcome,onSnapshot,onChat,onChatHistory,onCombat,onInventoryResult,onAuthRequired,onAuthError,onLoggedOut,onStatus,url,WebSocketImpl=globalThis.WebSocket}) {
+  constructor({onWelcome,onSnapshot,onChat,onChatHistory,onCombat,onInventoryResult,onProgressionResult,onContactResult,onAuthRequired,onAuthError,onLoggedOut,onStatus,url,WebSocketImpl=globalThis.WebSocket}) {
     this.ready=false;
     this.authAvailable=false;
     this.closed=false;
@@ -42,6 +42,10 @@ export default class MultiplayerClient {
         onSnapshot?.(m);
       }else if(this.ready&&m?.type==='inventoryResult'&&Number.isSafeInteger(m.requestId)&&typeof m.ok==='boolean'){
         onInventoryResult?.(m);
+      }else if(this.ready&&m?.type==='progressionResult'&&Number.isSafeInteger(m.requestId)&&typeof m.ok==='boolean'){
+        onProgressionResult?.(m);
+      }else if(this.ready&&m?.type==='contactResult'&&typeof m.ok==='boolean'&&typeof m.message==='string'){
+        onContactResult?.(m);
       }else if(this.ready&&m?.type==='combatState'&&Number.isSafeInteger(m.version)&&m.character){
         onCombat?.(m);
       }else if(this.ready&&m?.type==='chatHistory'&&Array.isArray(m.messages)){

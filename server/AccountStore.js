@@ -36,6 +36,8 @@ export class AccountStore {
     this.getAccount=this.db.prepare('SELECT id,password_salt,password_hash FROM accounts WHERE login=?');
     this.getCharacter=this.db.prepare('SELECT * FROM characters WHERE account_id=?');
     this.getNickname=this.db.prepare('SELECT id FROM characters WHERE nickname_key=?');
+    this.contactById=this.db.prepare('SELECT id,account_id,state_json FROM characters WHERE id=?');
+    this.updateSocial=this.db.prepare("UPDATE characters SET state_json=json_set(state_json,'$.social',json(?)),updated_at=? WHERE id=?");
     this.insertAccount=this.db.prepare('INSERT INTO accounts VALUES (?,?,?,?,?)');
     this.insertCharacter=this.db.prepare('INSERT INTO characters VALUES (?,?,?,?,?,?,?,?,?)');
     this.updateCharacter=this.db.prepare('UPDATE characters SET state_json=?,map_key=?,x=?,y=?,recovery_until=?,updated_at=? WHERE id=? AND account_id=?');
@@ -46,6 +48,24 @@ export class AccountStore {
     const character=JSON.parse(row.state_json);
     if(character.id!==row.id)throw new Error('Niepoprawna tożsamość postaci w bazie.');
     return {accountId,character,mapKey:row.map_key,x:row.x,y:row.y,recoveryUntilEpoch:row.recovery_until};
+  }
+  findContactById(id){
+    const row=this.contactById.get(id);if(!row)return null;
+    const character=JSON.parse(row.state_json);
+    return {id:row.id,nickname:character.nickname,accountId:row.account_id,character};
+  }
+  findContactByNickname(nickname){
+    const row=this.getNickname.get(nicknameKey(nickname));return row?this.findContactById(row.id):null;
+  }
+  saveSocialMany(changes){
+    this.db.exec('BEGIN IMMEDIATE');
+    try{
+      for(const {player,social} of changes){
+        if(!player.accountId)continue;
+        if(this.updateSocial.run(JSON.stringify(social),Date.now(),player.id).changes!==1)throw new Error('Zapis kontaktów: brak postaci.');
+      }
+      this.db.exec('COMMIT');
+    }catch(error){this.db.exec('ROLLBACK');throw error;}
   }
   async register({login,password,nickname,profession}){
     const salt=randomBytes(16),hash=await hashPassword(password,salt);
@@ -77,6 +97,11 @@ export class AccountStore {
     const result=this.updateCharacter.run(JSON.stringify(p.character),p.mapKey,p.x,p.y,
       p.recoveryUntilEpoch??null,Date.now(),p.id,p.accountId);
     if(result.changes!==1)throw new Error('Zapis nie znalazł przypisanej postaci.');
+  }
+  saveMany(players){
+    this.db.exec('BEGIN IMMEDIATE');
+    try{for(const p of players)this.save(p);this.db.exec('COMMIT');}
+    catch(error){this.db.exec('ROLLBACK');throw error;}
   }
   close(){if(!this.closed){this.closed=true;this.db.close();}}
 }

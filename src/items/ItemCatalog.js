@@ -69,7 +69,7 @@ export const ITEMS=Object.freeze(Object.fromEntries(defs.map(d=>[d.id,d])));
 export const ITEM_LIST=Object.freeze(defs);
 export const itemDefinition=entry=>ITEMS[typeof entry==='string'?entry:entry?.id]??null;
 export const STARTER_ITEMS=Object.freeze(ITEM_LIST.map(d=>({id:d.id,quantity:d.id==='health_small'?8:d.id==='health_large'?3:1})));
-export const PROFESSION_NAMES={wojownik:'Wojownik',paladyn:'Paladyn',lucznik:'Łucznik',mag:'Mag',skrytobojca:'Skrytobójca'};
+export const PROFESSION_NAMES={wojownik:'Wojownik',paladyn:'Paladyn',lucznik:'Traper',mag:'Mag',skrytobojca:'Skrytobójca'};
 export function requirementError(character,def){
   if(!def)return 'Nieznany przedmiot.';
   if(character.level<def.level)return 'Wymagany poziom: '+def.level+'.';

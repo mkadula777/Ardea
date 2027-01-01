@@ -3,6 +3,8 @@ import { Theme, LAYOUT } from './Theme.js';
 import PlayerStats from '../player/PlayerStats.js';
 import { mapInfo } from '../world/MapCatalog.js';
 import { itemDefinition, RARITIES } from '../items/ItemCatalog.js';
+import {roundedBox} from './WindowSkin.js';
+import { locationInfo } from './HUDLocation.js';
 
 const CharacterPanel = {
   utworzPanelPostaci() {
@@ -27,18 +29,13 @@ const CharacterPanel = {
     this.dodajElementPostaci = dodaj;
 
     const h=this.scale?.gameSize?.height??LAYOUT.height;
-    this.tloPaneluPostaci=dodaj(this.add.rectangle(180, h/2, 356, h-4, 0x765638).setStrokeStyle(1, 0xb9956c));
+    // Jednolite tło do samej krawędzi kamery; jedna rama na zewnątrz gry.
+    this.tloPaneluPostaci=dodaj(this.add.rectangle(180,h/2,360,h,0x765638));
     // Kolejność jak w V3.1: nick i profesja, EXP, następnie HP, przed EQ.
-    dodaj(this.add.rectangle(180, 18, 336, 26, 0x49301f).setStrokeStyle(1, 0xc5a477));
     this.tekstNickuPostaci = this.dodajTekstPostaci(180, 18, this.postacGracza.nickname + ' (' + this.postacGracza.level + ')', 22, '#ffdf94', true, dodaj);
-    // Jedna linia pod nickiem: 40% profesja / 60% lokacja i pozycja.
-    const rowLeft=12,rowWidth=336,professionWidth=rowWidth*2/5,locationWidth=rowWidth*3/5;
-    const classX=rowLeft+professionWidth/2,locationX=rowLeft+professionWidth+locationWidth/2,rowY=43;
-    dodaj(this.add.rectangle(classX,rowY,professionWidth,18,0x493628).setStrokeStyle(1,0xb9956c));
-    dodaj(this.add.rectangle(locationX,rowY,locationWidth,18,0x493628).setStrokeStyle(1,0xb9956c));
-    this.tekstPoziomuPostaci = this.dodajTekstPostaci(classX,rowY,'',13,'#fff0bd',true,dodaj);
-    this.tekstNazwyMapy=this.dodajTekstPostaci(locationX,rowY,'',11,'#fff0bd',false,dodaj);
-    this.szerokoscPolaLokacji=locationWidth-10;
+    // Sama nazwa profesji, wyśrodkowana na całej szerokości.
+    const rowY=43;
+    this.tekstPoziomuPostaci=this.dodajTekstPostaci(180,rowY,'',16,'#d8bd94',true,dodaj);
     this.aktualizujNazweMapy(mapInfo(this.currentMapKey||'mapa001',this.currentMap).name);
 
     // Paski o 6 px niżej; dolny koniec HP na 112, EQ zaczyna się na 127.
@@ -66,12 +63,11 @@ const CharacterPanel = {
     this.przyciskiZakladekEkwipunku = [];
 
     // Złoto i obie zakładki nad pełną torbą 6×6.
-    dodaj(this.add.rectangle(246, 122+przesuniecie, 192, 22, 0x493628).setStrokeStyle(1,0xb9956c));
     dodaj(this.add.circle(162,122+przesuniecie,6,0xc9a047).setStrokeStyle(1,0x80613a));
     this.tekstZlota = dodaj(this.add.text(173,122+przesuniecie,'0',{fontFamily:'Georgia, serif',fontSize:'13px',fontStyle:'bold',color:'#d9b45d'}).setOrigin(0,.5));
     [0, 1].forEach(numer => {
       const x = 299+numer*28;
-      const tlo = dodaj(this.add.rectangle(x, 122+przesuniecie, 24, 18, 0x493628).setStrokeStyle(1, 0xc5a477));
+      const tlo = dodaj(roundedBox(this,x,122+przesuniecie,24,18,0x493628,1,3).setStrokeStyle(1,0x667074));
       const napis = this.dodajTekstPostaci(x, 122+przesuniecie, String(numer+1), 12, '#fff0bd', true, dodaj);
       tlo.setInteractive({ useHandCursor: true });
       tlo.on('pointerdown', (p,x,y,event) => {event.stopPropagation();this.ustawStroneEkwipunku(numer);});
@@ -81,14 +77,13 @@ const CharacterPanel = {
     for (let strona=0;strona<2;strona++){
       for(let indeks=0;indeks<36;indeks++){
         const x=startX+(indeks%6)*rozmiar+16, y=startY+Math.floor(indeks/6)*rozmiar+16;
-        const slot=dodaj(this.add.rectangle(x,y,rozmiar,rozmiar,0x383c3e).setStrokeStyle(1,0x667074));
+        const slot=dodaj(this.add.rectangle(x,y,rozmiar,rozmiar,0x383c3e).setStrokeStyle(1,0x667074,.62));
         slot.setInteractive({useHandCursor:true});
         slot.on('pointerdown',(p,x,y,event)=>event.stopPropagation());
         this.polaEkwipunku.push({slot,strona,indeks,ikona:null,kluczIkony:null});
       }
     }
     this.utworzStatystykiPostaci();
-    this.utworzMenuLewegoPanelu();
     this.ustawStroneEkwipunku(0);
     this.odswiezPanelPostaci();
   },
@@ -99,30 +94,16 @@ const CharacterPanel = {
   },
 
   odswiezPozycjeNaPanelu(force=false) {
-    const label=this.tekstNazwyMapy;
-    if(!label)return;
-    const name=this.nazwaBiezacejMapy??'Mapa';
-    const p=this.player?.body?.center??this.player;
-    const map=this.currentMap;
-    let suffix='';
-    if(p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&map){
-      const tx=map.tileWidth||32,ty=map.tileHeight||32;
-      const x=Math.max(0,Math.min((map.width||Infinity)-1,Math.floor(p.x/tx)));
-      const y=Math.max(0,Math.min((map.height||Infinity)-1,Math.floor(p.y/ty)));
-      suffix=' '+x+', '+y;
-    }
-    const full=name+suffix;
-    // Phaser przebudowuje teksturę napisu tylko gdy gracz zmieni kafelek.
-    if(!force&&this.ostatniaLokacjaNaPanelu===full)return;
-    this.ostatniaLokacjaNaPanelu=full;this.tekstPelnejLokacji=full;
-    label.setScale(1);label.setText(full);
-    // Długą nazwę skracamy, ale zawsze zachowujemy współrzędne w całości.
-    let short=name;
-    while(label.width>this.szerokoscPolaLokacji&&short.length>1){
-      short=short.slice(0,-1);
-      label.setText(short.trimEnd()+'…'+suffix);
-    }
-    if(label.width>this.szerokoscPolaLokacji)label.setScale(this.szerokoscPolaLokacji/label.width);
+    const info=locationInfo(this.nazwaBiezacejMapy,this.player?.body?.center??this.player,this.currentMap);
+    if(!force&&this.ostatniaLokacjaNaPanelu===info.text)return;
+    this.ostatniaLokacjaNaPanelu=info.text;this.tekstPelnejLokacji=info.text;this.locationInfo=info;
+    this.hudBar?.setLocation(info);
+  },
+
+  odswiezProfesjePostaci(character) {
+    const label=this.tekstPoziomuPostaci;
+    label.setText(PlayerStats.getProfessionName(character)).setScale(1).setPosition(180,43);
+    if(label.width>326)label.setScale(326/label.width);
   },
 
   odswiezPanelPostaci() {
@@ -132,8 +113,7 @@ const CharacterPanel = {
     // Dłuższy nick lub wielocyfrowy poziom nie wychodzi poza ramkę.
     this.tekstNickuPostaci.setScale(1);
     if(this.tekstNickuPostaci.width > 326) this.tekstNickuPostaci.setScale(326 / this.tekstNickuPostaci.width);
-    // Profesja wycentrowana w lewej, węższej części wiersza.
-    this.tekstPoziomuPostaci.setText(PlayerStats.getProfessionName(character));
+    this.odswiezProfesjePostaci(character);
     this.odswiezPozycjeNaPanelu();
     this.aktualizujPasekPostaci(this.pasekEXPPostaci, character.experience, character.experienceRequired);
     this.aktualizujPasekPostaci(this.pasekHPPostaci, hp.current, hp.max);
@@ -155,7 +135,8 @@ const CharacterPanel = {
       this.add.text(x, y, value, {
         fontFamily: 'Georgia, serif', fontSize: size + 'px', color: '#fff0bd'
       }).setOrigin(originX, .5), depth);
-    const naglowek = pole(this.add.rectangle(73,284+LAYOUT.mapNameRow,126,16,0x493628).setStrokeStyle(1,0xc5a477).setInteractive({useHandCursor:true}),15103);
+    const naglowek = pole(this.add.rectangle(73,284+LAYOUT.mapNameRow,126,16,0x493628,0).setInteractive({useHandCursor:true}),15103);
+    pole(this.add.rectangle(73,292+LAYOUT.mapNameRow,126,1,0x667074,.65),15101);
     this.przyciskStatystyk = naglowek;
     this.naglowekStatystyk = tekst(73,284+LAYOUT.mapNameRow,'STATYSTYKI ▾',10,.5,15104);
     naglowek.on('pointerdown',(p,x,y,event)=>{
@@ -165,7 +146,6 @@ const CharacterPanel = {
     const podst=['Atak fiz.','Atak mag.','Szybkość ataku'];
     const extra=['Pancerz','Panc. magiczny','Unik','Krytyk','Siła','Zręczność','Inteligencja','HP','Mana','Energia','Blok','Punkty stat.'];
     const startY=292+LAYOUT.mapNameRow,rowH=14;
-    pole(this.add.rectangle(73,startY+21,126,42,0x62462e).setStrokeStyle(1,0xb9956c));
     podst.forEach((label,i)=>{
       tekst(14,startY+i*rowH+7,label,10);
       const value=tekst(132,startY+i*rowH+7,'',11,1).setFontStyle('bold');
@@ -173,7 +153,7 @@ const CharacterPanel = {
       this.wierszeStatystyk.push(value);
     });
     const extraY=LAYOUT.statsEnd,extraH=LAYOUT.extraRow;
-    const tlo=pole(this.add.rectangle(10,extraY,126,extra.length*extraH,0x62462e).setOrigin(0).setStrokeStyle(1,0xb9956c).setInteractive(),15200);
+    const tlo=pole(roundedBox(this,10,extraY,126,extra.length*extraH,0x765638,1,4).setOrigin(0).setStrokeStyle(1,0x667074).setInteractive(),15200);
     tlo.on('pointerdown',(p,x,y,event)=>event.stopPropagation());
     this.dodatkoweStatystyki.push(tlo);
     extra.forEach((label,i)=>{
@@ -265,7 +245,7 @@ const CharacterPanel = {
     const rarity=def?RARITIES[def.rarity]:null;
     const kolor=hex=>parseInt(hex.slice(1),16);
     pole.slot.setFillStyle(rarity?kolor(rarity.bg):0x383c3e);
-    pole.slot.setStrokeStyle(1,rarity?kolor(rarity.border):0x667074);
+    pole.slot.setStrokeStyle(1,rarity?kolor(rarity.border):0x667074,rarity?1:.62);
     const texture = def?.texture;
     const frame = def?.frame;
     const klucz = texture && this.textures.exists(texture) ? texture + ':' + (frame ?? '') : null;
@@ -311,8 +291,8 @@ const CharacterPanel = {
     const szerokosc = 336;
     const etykieta = dodaj(this.add.text(x - 168, y, nazwa, { fontFamily: 'Georgia, serif', fontSize: '11px', color: '#fff0bd' }));
     const wartosc = dodaj(this.add.text(x + 168, y, '', { fontFamily: 'Georgia, serif', fontSize: '11px', color: '#fff0bd' }).setOrigin(1, 0));
-    dodaj(this.add.rectangle(x, y + 19, szerokosc, 14, 0x39291e).setStrokeStyle(1, 0xb9956c));
-    const pasek = dodaj(this.add.rectangle(x - 167, y + 19, 334, 12, kolor).setOrigin(0, 0.5));
+    dodaj(roundedBox(this,x,y+19,szerokosc,14,0x39291e,1,3).setStrokeStyle(1,0x667074,.65));
+    const pasek = dodaj(roundedBox(this,x-167,y+19,334,12,kolor,1,3).setOrigin(0, 0.5));
     const procent = this.dodajTekstPostaci(x, y + 19, '', 11, '#ffffff', true, dodaj).setStroke('#302b26', 1);
     const bar = { etykieta, wartosc, pasek, procent };
     this.aktualizujPasekPostaci(bar, aktualne, maksymalne);
@@ -326,30 +306,8 @@ const CharacterPanel = {
     bar.procent.setText(Math.round(ratio * 100) + '%');
   },
 
-  utworzMenuLewegoPanelu() {
-    const dodaj=this.dodajElementPostaci;
-    const items=[
-      ['Zadania',()=>this.pokazDziennikZadan()],
-      ['Znajomi',null],
-      ['Umiejęt.',()=>this.skillPanel?.toggle()],
-      ['Klan',null],
-      ['Opcje',()=>this.pokazUstawieniaGrafiki()]
-    ];
-    items.forEach(([label,action],i)=>{
-      const x=44+i*68,y=358+LAYOUT.mapNameRow;
-      const bg=dodaj(this.add.rectangle(x,y,64,32,action?0x8c6948:0x493628).setStrokeStyle(1,0xb9956c));
-      this.dodajTekstPostaci(x,y,label,11,'#fff0bd',true,dodaj).setAlpha(action?1:.64);
-      if(action){
-        bg.setInteractive({useHandCursor:true});
-        bg.on('pointerover',()=>bg.setFillStyle(0x9b7752));
-        bg.on('pointerout',()=>bg.setFillStyle(0x8c6948));
-        bg.on('pointerdown',(p,x,y,event)=>{event.stopPropagation();action();});
-      }
-    });
-  },
-
   dodajSlotPostaci(x, y, symbol, nazwa, dodaj, key) {
-    const slot = dodaj(this.add.rectangle(x, y, 38, 38, 0x383c3e).setStrokeStyle(1, 0x667074));
+    const slot = dodaj(roundedBox(this,x,y,38,38,0x383c3e,1,2).setStrokeStyle(1,0x667074,.62));
     const napis = this.dodajTekstPostaci(x, y, symbol, 13, '#ad9479', true, dodaj);
     slot.setInteractive({ useHandCursor: true });
     slot.on('pointerdown',(p,x,y,event)=>event.stopPropagation());

@@ -2,6 +2,7 @@
 // Nie włączamy preFX/postFX: na niektórych GPU pipeline FX ukrywał
 // całe sylwetki. Oryginalny sprite i jego kamera pozostają nietknięte.
 export const AURA_COLORS=Object.freeze({available:0x7edcff,selected:0xffd77e});
+export const SOCIAL_AURA_COLORS=Object.freeze({companion:0x60baff,enemy:0xff6666});
 const SCALE=2,PAD=6;
 let cacheSerial=0;
 const cssColor=value=>'#'+value.toString(16).padStart(6,'0');
@@ -14,7 +15,7 @@ const newCanvas=(width,height)=>{
 // Tworzymy mocny, jasny kontur oraz ciemny separujący brzeg i lekkie halo.
 // Kolory nakładamy tylko na alfę klatki – nie tworzymy prostokątnego tła.
 export function paintAuraMask(canvas,frame,w,h,kind,makeCanvas=newCanvas){
-  const color=cssColor(AURA_COLORS[kind]),padding=PAD*SCALE;
+  const color=cssColor(SOCIAL_AURA_COLORS[kind]??AURA_COLORS[kind]),padding=PAD*SCALE;
   const mask=makeCanvas(w,h),maskCtx=mask.getContext('2d');
   const layer=makeCanvas(canvas.width,canvas.height),layerCtx=layer.getContext('2d');
   const out=canvas.getContext('2d');
@@ -35,9 +36,16 @@ export function paintAuraMask(canvas,frame,w,h,kind,makeCanvas=newCanvas){
     out.globalAlpha=alpha;out.drawImage(layer,0,0);
   };
   out.clearRect(0,0,canvas.width,canvas.height);
-  expanded(5,color,kind==='selected'?.55:.30);
-  expanded(kind==='selected'?4:3,'#182a36',.9);
-  expanded(kind==='selected'?3:2,color,1);
+  if(SOCIAL_AURA_COLORS[kind]){
+    expanded(5,color,.42);
+    expanded(3,kind==='companion'?'#193452':'#572429',.80);
+    expanded(2,color,.98);
+  }
+  else{
+    expanded(5,color,kind==='selected'?.55:.30);
+    expanded(kind==='selected'?4:3,'#182a36',.9);
+    expanded(kind==='selected'?3:2,color,1);
+  }
   // Wycinamy wnętrze, które rysuje właściwa postać. Widoczne zostają
   // tylko kontur i zewnętrzne halo, nawet przy półprzezroczystym sprite.
   out.globalAlpha=1;

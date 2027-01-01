@@ -1,3 +1,4 @@
+import {SKIN} from './WindowSkin.js';
 import { Theme, LAYOUT } from './Theme.js';
 import { QuickUseClick, quickUsable } from './QuickUseClick.js';
 import { RARITIES, itemDefinition, STAT_LABELS, statValue, SLOT_NAMES, PROFESSION_NAMES, requirementError, WEAPON_CATEGORIES, MAIN_WEAPON_SLOT, SUPPORT_SLOT } from '../items/ItemCatalog.js';
@@ -7,7 +8,7 @@ const node=(tag,style='',text)=>{const n=document.createElement(tag);n.style.css
 const STOP=['pointerdown','pointerup','pointermove','mousedown','mouseup','click','dblclick','contextmenu','wheel'];
 const stop=n=>STOP.forEach(k=>n.addEventListener(k,e=>e.stopPropagation()));
 const menuButton=(title,fn)=>{
-  const b=node('button','display:block;width:100%;text-align:left;padding:7px 10px;font:inherit;color:var(--ardea-text);background:var(--ardea-button);border:1px solid var(--ardea-border);border-radius:2px;cursor:pointer;',title);
+  const b=node('button','display:block;width:100%;text-align:left;padding:7px 10px;font:inherit;color:var(--ardea-text);background:var(--ardea-button);'+SKIN.button+'cursor:pointer;',title);
   b.type='button';b.addEventListener('click',e=>{e.preventDefault();fn();});return b;
 };
 const absolute='position:absolute;box-sizing:border-box;';
@@ -55,14 +56,14 @@ export default class ItemPanel{
     this.shield=node('div',absolute+'inset:0;display:none;pointer-events:auto;z-index:5;');
     this.shield.addEventListener('pointerdown',e=>{e.preventDefault();this.closeMenu();this.focusGame();});stop(this.shield);
     this.layer.append(this.shield);
-    this.menu=node('div',absolute+'display:none;pointer-events:auto;z-index:6;min-width:132px;padding:4px;gap:4px;flex-direction:column;background:var(--ardea-panel);border:1px solid var(--ardea-border);border-radius:3px;box-shadow:0 4px 12px #0007;');
+    this.menu=node('div',absolute+'display:none;pointer-events:auto;z-index:6;min-width:132px;padding:4px;gap:4px;flex-direction:column;background:var(--ardea-panel);'+SKIN.window+'');
     stop(this.menu);this.layer.append(this.menu);
-    this.tooltip=node('div',absolute+'display:none;pointer-events:none;z-index:4;line-height:1.35;padding:9px;overflow:hidden;background:var(--ardea-inset);color:var(--ardea-text);border:1px solid var(--ardea-border);border-radius:3px;box-shadow:0 4px 14px #0009;');
+    this.tooltip=node('div',absolute+'display:none;pointer-events:none;z-index:4;line-height:1.35;padding:9px;overflow:hidden;background:var(--ardea-inset);color:var(--ardea-text);'+SKIN.panel+'');
     this.tooltip.setAttribute('role','tooltip');this.layer.append(this.tooltip);
     this.ghost=node('div',absolute+'display:none;pointer-events:none;z-index:7;border:1px solid var(--ardea-border);border-radius:2px;box-shadow:0 2px 6px #0007;');
     this.ghostImage=node('img','width:100%;height:100%;display:block;image-rendering:pixelated;pointer-events:none;');this.ghostImage.draggable=false;
     this.ghost.append(this.ghostImage);this.layer.append(this.ghost);
-    this.toast=node('div',absolute+'display:none;pointer-events:none;z-index:8;line-height:1.35;padding:7px 9px;background:var(--ardea-panel);border:1px solid var(--ardea-border);border-radius:3px;box-shadow:0 3px 8px #0005;text-align:center;');
+    this.toast=node('div',absolute+'display:none;pointer-events:none;z-index:8;line-height:1.35;padding:7px 9px;background:var(--ardea-panel);'+SKIN.panel+'text-align:center;');
     this.toast.setAttribute('role','status');this.layer.append(this.toast);
 
     this.keyHandler=e=>{

@@ -1,10 +1,11 @@
+import {SKIN} from './WindowSkin.js';
 import PlayerStats from '../player/PlayerStats.js';
 import {ensureBuilds,remainingPoints,skillsFor,skillInfo,skillSummary,learnSkill,unlearnSkill,selectBuild,SKILL_MIN_LEVEL,SKILL_MAX_RANK} from '../skills/SkillSystem.js';
 
 function node(tag,css='',text){
   const n=document.createElement(tag);n.style.cssText=css;if(text!=null)n.textContent=text;return n;
 }
-const buttonStyle='padding:7px 10px;border:1px solid var(--ardea-border);background:var(--ardea-button);color:var(--ardea-text);font:inherit;border-radius:3px;cursor:pointer;';
+const buttonStyle='padding:7px 10px;background:var(--ardea-button);color:var(--ardea-text);font:inherit;cursor:pointer;'+SKIN.button;
 function button(label,fn,disabled=false){
   const b=node('button',buttonStyle,label);b.type='button';b.disabled=disabled;
   if(disabled){b.style.opacity='.45';b.style.cursor='default';}
@@ -17,7 +18,7 @@ export default class SkillPanel{
     scene.skillPanelOpen=false;
     this.layer=node('div','position:absolute;inset:0;display:none;align-items:center;justify-content:center;pointer-events:auto;background:#0008;z-index:25;font:14px Arial,sans-serif;color:var(--ardea-text);');
     this.layer.setAttribute('role','dialog');this.layer.setAttribute('aria-modal','true');this.layer.setAttribute('aria-label','Umiejętności');
-    this.panel=node('section','box-sizing:border-box;width:min(760px,calc(100% - 26px));max-height:calc(100% - 30px);display:flex;flex-direction:column;gap:8px;padding:12px;background:var(--ardea-panel);border:2px solid var(--ardea-border);border-radius:4px;box-shadow:0 12px 30px #0007;');
+    this.panel=node('section','box-sizing:border-box;width:min(760px,calc(100% - 26px));max-height:calc(100% - 30px);display:flex;flex-direction:column;gap:8px;padding:12px;'+SKIN.surface+SKIN.window+'');
     this.layer.append(this.panel);root.append(this.layer);
     ['pointerdown','pointerup','mousedown','mouseup','click','wheel','contextmenu'].forEach(name=>
       this.layer.addEventListener(name,e=>e.stopPropagation()));
@@ -43,7 +44,8 @@ export default class SkillPanel{
   toggle(){if(this.scene.skillPanelOpen)this.close();else this.open();}
   open(){
     const s=this.scene;
-    if(s.multiplayerMode){s.chatPanel?.addMessage('System','Umiejętności pozostają w trybie lokalnym.','System');return;}
+    if(s.multiplayerMode&&!s.onlineScene?.selfId)return;
+    if(s.partyPanelOpen)return;
     if(s.combatPanel||s.worldMapOpen||s.inventoryBusy||s.dialogOpen||s.journalOpen||s.ustawieniaOtwarte||s.menuNPC)return;
     s.chatPanel?.releaseTyping();
     s.zatrzymajRuch();s.celPotwora=null;s.oczekujeNaNPC=false;s.sterowanieReczne=false;
@@ -66,15 +68,25 @@ export default class SkillPanel{
     const s=this.scene,c=s.postacGracza,builds=ensureBuilds(c),index=c.activeSkillBuild,ranks=builds[index].ranks;
     const points=remainingPoints(c),oldScroll=this.list?.scrollTop??0;
     this.panel.replaceChildren();
-    const top=node('div','display:flex;align-items:center;justify-content:space-between;gap:12px;');
+    const top=node('div','display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:7px;'+SKIN.separator+'');
     top.append(node('strong','font:700 21px Georgia,serif;color:var(--ardea-accent);','Umiejętności'),button('Zamknij',()=>this.close()));
     const meta=node('div','display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;');
     meta.append(node('span','color:var(--ardea-muted);',PlayerStats.getProfessionName(c)+' · '+c.level+' lvl'),
       node('strong','color:var(--ardea-accent);','Punkty: '+points+' / '+(c.skillPoints??0)));
+    const statRow=node('div','display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding:6px;background:var(--ardea-inset);'+SKIN.inset+'');
+    statRow.append(node('strong','','Punkty statystyk: '+(c.statPoints??0)));
+    for(const [stat,label] of [['strength','Siła'],['dexterity','Zręczność'],['intelligence','Inteligencja']]){
+      statRow.append(button(label+' +',()=>{
+        if(s.combatPanel)return;
+        if(s.multiplayerMode){s.onlineScene?.progressionAction('stat',{stat});return;}
+        if(PlayerStats.spendStatPoint(c,stat)){s.odswiezPanelPostaci();this.render();}
+      },!c.statPoints||Boolean(s.onlineScene?.progressionPending)));
+    }
     const buildRow=node('div','display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;');
     builds.forEach((build,i)=>{
       const b=button(build.name,()=>{
         if(s.combatPanel)return;
+        if(s.multiplayerMode){s.onlineScene?.progressionAction('build',{index:i});return;}
         selectBuild(c,i);PlayerStats.updateResources(c);s.odswiezPanelPostaci();this.render();
       });
       b.setAttribute('aria-pressed',String(i===index));
@@ -95,7 +107,7 @@ export default class SkillPanel{
     for(const def of skillsFor(c.profession).filter(x=>x.group===this.category)){
       const rank=ranks[def.id]??0;
       const preview=skillInfo(c,def.id,Math.max(1,rank));
-      const row=node('div','display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border:1px solid var(--ardea-slotBorder);background:var(--ardea-inset);border-radius:3px;');
+      const row=node('div','display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;background:var(--ardea-inset);'+SKIN.inset+'');
       const info=node('div','display:flex;flex:1;min-width:0;flex-direction:column;gap:3px;');
       const head=node('strong','font-size:14px;color:var(--ardea-accent);',def.name);
       const desc=node('span','font-size:12px;line-height:1.3;color:var(--ardea-muted);',def.description);
@@ -104,9 +116,11 @@ export default class SkillPanel{
       const controls=node('div','display:flex;align-items:center;gap:4px;flex-shrink:0;');
       controls.append(node('strong','min-width:44px;text-align:right;',rank+'/'+SKILL_MAX_RANK));
       const add=button('+',()=>{
-        if(s.combatPanel||!learnSkill(c,def.id,index))return;
+        if(s.combatPanel)return;
+        if(s.multiplayerMode){s.onlineScene?.progressionAction('learn',{skillId:def.id,index});return;}
+        if(!learnSkill(c,def.id,index))return;
         PlayerStats.updateResources(c);s.odswiezPanelPostaci();this.render();
-      },!unlocked||points<=0||rank>=SKILL_MAX_RANK);
+      },!unlocked||points<=0||rank>=SKILL_MAX_RANK||Boolean(s.onlineScene?.progressionPending));
       add.title='Rozwiń: '+def.name;add.setAttribute('aria-label',add.title);
       controls.append(add);
       // Zwrot pojedynczego punktu dostępny WYŁĄCZNIE podczas trybu testowego.
@@ -116,7 +130,7 @@ export default class SkillPanel{
       },rank===0));
       row.append(info,controls);this.list.append(row);
     }
-    this.panel.append(top,meta,buildRow,categoryRow,note,this.list);
+    this.panel.append(top,meta,statRow,buildRow,categoryRow,note,this.list);
     this.list.scrollTop=oldScroll;
   }
 }

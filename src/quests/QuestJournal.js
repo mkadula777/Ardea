@@ -1,3 +1,4 @@
+import {roundedBox} from '../ui/WindowSkin.js';
 
 import Phaser from 'phaser';
 
@@ -18,11 +19,9 @@ const QuestJournal = {
     );
     this.dodajElementDziennika(przyciemnienie, 14000);
 
-    const panel = this.add.rectangle(
-      640, 300, 560, 390, 0x79583c, 0.99
-    );
-    panel.setStrokeStyle(3, 0xc5a477);
-    this.dodajElementDziennika(panel, 14001);
+    const panel = roundedBox(this,640,300,560,390,0x79583c,.99,8);
+    panel.setStrokeStyle(2,0xc5a477);
+    this.dodajElementDziennika(panel,14001);
 
     const tytul = this.add.text(640, 112, 'DZIENNIK ZADAŃ', {
       fontFamily: 'Georgia, serif',
@@ -36,7 +35,8 @@ const QuestJournal = {
     const linia = this.add.rectangle(
       640, 140, 500, 2, 0xc5a477
     );
-    this.dodajElementDziennika(linia, 14002);
+    this.dodajElementDziennika(linia,14002);
+    this.dziennikStaleElementy=this.dziennikElementy.length;
 
     this.odswiezZakladkiDziennika();
   },
@@ -55,10 +55,7 @@ const QuestJournal = {
 
       const wybrana = this.zakladkaDziennika === zakladka.id;
 
-      const tlo = this.add.rectangle(
-        zakladka.x, 170, 150, 34,
-        wybrana ? 0xa07a53 : 0x896745
-      );
+      const tlo=roundedBox(this,zakladka.x,170,150,34,wybrana?0xa07a53:0x896745,1,5);
 
       tlo.setStrokeStyle(
         1,
@@ -301,7 +298,7 @@ const QuestJournal = {
 
     if (!this.dziennikElementy) return;
 
-    const stale = this.dziennikElementy.splice(0, 3);
+    const stale = this.dziennikElementy.splice(0,this.dziennikStaleElementy??3);
 
     this.dziennikElementy.forEach(element => element.destroy());
 
@@ -310,9 +307,7 @@ const QuestJournal = {
 
   dodajPrzyciskZamknijDziennik() {
 
-    const tlo = this.add.rectangle(
-      640, 465, 100, 32, 0xa07a53
-    );
+    const tlo=roundedBox(this,640,465,100,32,0xa07a53,1,5);
 
     tlo.setStrokeStyle(1, 0xe6c58e);
     tlo.setInteractive({ useHandCursor: true });

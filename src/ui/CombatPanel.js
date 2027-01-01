@@ -1,3 +1,4 @@
+import {roundedBox} from './WindowSkin.js';
 import { monsterRank } from '../monsters/MonsterRanks.js';
 import { Theme } from './Theme.js';
 import { combatLogLines } from './CombatLog.js';
@@ -62,7 +63,7 @@ export default class CombatPanel {
     this.grouped=Boolean(fight&&fight.teams.player.length+fight.teams.monster.length>2);
     this.largeBattle=Boolean(fight&&Math.max(fight.teams.player.length,fight.teams.monster.length)>=5);
     const skillDefs=skillsFor(scene.postacGracza?.profession).filter(x=>x.group==='active');
-    this.layout=combatLayout(this.w,this.h,{grouped:this.grouped,largeBattle:this.largeBattle,skillCount:skillDefs.length});
+    this.layout=combatLayout(this.w,this.h,{grouped:this.grouped,largeBattle:this.largeBattle,skillCount:skillDefs.length,groupAuto:Boolean(fight?.canGroupAuto)});
     const {compact,logW,logX,logTop,logH,controlW,controlX,ax,aw,arena}=this.layout;
     Object.assign(this,{compact,logW,logX,controlW,controlX,ax,aw,arena,cx:ax+aw/2,rightWidth:0});
     this.logTrackTop=compact?logTop+38:49;
@@ -74,7 +75,7 @@ export default class CombatPanel {
 
     this.rect(this.w/2, this.h/2, this.w, this.h, 0x251d16);
     const lx=this.logX+this.logW/2;
-    this.rect(lx,logTop+logH/2,this.logW-(compact?0:6),logH,0x191714,0x9b805b,2);
+    this.rect(lx,logTop+logH/2,this.logW-(compact?0:6),logH,0x191714,0x9b805b,2,7);
     this.rect(lx,logTop+(compact?15:20),this.logW-16,compact?28:36,0x4c3928);
     const logTitle=this.text(lx,logTop+(compact?15:20),'PRZEBIEG WALKI',compact?13:17,'#f2d5a1',true).setOrigin(.5);
     this.logCaption=compact?logTitle:this.text(lx,this.h-17,'Kółko myszy: historia',11,'#b8a78e').setOrigin(.5);
@@ -119,15 +120,15 @@ export default class CombatPanel {
       .setDepth(20000).setVisible(false);
     // Stała, niska sekcja sterowania: akcje po lewej, zasób i kafelki po prawej.
     const {controlTop,controlH,status,resource,skillHeading,buttons,tiles}=this.layout;
-    this.rect(controlX,controlTop+controlH/2,controlW,controlH,0x30271e,0x967858,2);
-    this.statusBG=this.rect(status.x,status.y,status.w,status.h,0x405636,0x9b805b);
+    this.rect(controlX,controlTop+controlH/2,controlW,controlH,0x30271e,0x967858,2,7);
+    this.statusBG=this.rect(status.x,status.y,status.w,status.h,0x405636,0x9b805b,1,4);
     this.status=this.text(status.x,status.y,'',14,'#fff0cc',true).setOrigin(.5).setStroke('#161616',2);
     this.resourceBar=this.createResourceBar(resource.x,resource.y,resource.w,resource.h,scene.postacGracza?.profession);
     this.skillTitle=this.text(skillHeading.x,skillHeading.y,'UMIEJĘTNOŚCI',11,'#f4d8a1',true).setOrigin(.5);
     this.skillTitleDefault='UMIEJĘTNOŚCI';
     this.skillButtons=skillDefs.map((def,i)=>{
       const {x,y,w,h}=tiles[i];
-      const bg=this.rect(x,y,w,h,0x211c17,0x7d6953,2);
+      const bg=this.rect(x,y,w,h,0x211c17,0x7d6953,2,5);
       bg.setInteractive({useHandCursor:true});
       const title=this.text(x,y-7,def.short,12,'#fff6dd',true).setOrigin(.5);
       if(title.width>w-6)title.setScale((w-6)/title.width);
@@ -148,6 +149,10 @@ export default class CombatPanel {
       .setWordWrapWidth(Math.max(100,Math.min(250,this.aw-24)),true).setDepth(20001).setVisible(false);
     this.attack=this.button(buttons.attack,'ATAKUJ',()=>this.pressAttack(),'attack');
     this.auto=this.button(buttons.auto,'SZYBKA WALKA',()=>scene.przelaczAutomatWalki(),'auto');
+    if(buttons.groupAuto){
+      this.groupAuto=this.button(buttons.groupAuto,'AUTO DRUŻYNY',()=>scene.onlineScene?.groupAuto(),'auto');
+      this.labelButton(this.groupAuto,'AUTO DRUŻYNY');
+    }
 
     this.logCamera=scene.cameras.add(map.x+this.logX+10,map.y+(compact?logTop+36:48),this.logW-27,compact?logH-44:this.h-82);
     this.logCamera.setScroll(0,0).setZoom(1);
@@ -220,8 +225,8 @@ export default class CombatPanel {
     this.scene.przeniesDoKamery(obj, this.camera);
     return obj;
   }
-  rect(x,y,w,h,color,stroke,weight=1) {
-    const o = this.add(this.scene.add.rectangle(x,y,w,h,color));
+  rect(x,y,w,h,color,stroke,weight=1,radius=0) {
+    const o=this.add(radius?roundedBox(this.scene,x,y,w,h,color,1,radius):this.scene.add.rectangle(x,y,w,h,color));
     if(stroke != null) o.setStrokeStyle(weight,stroke);
     return Theme.track(o);
   }
@@ -408,6 +413,7 @@ export default class CombatPanel {
   }
   selectEnemy(fighter) {
     const fight=this.scene.combat;
+    if(fight?.group){this.scene.onlineScene?.chooseTarget(fighter.id);return;}
     if(!fight?.selectTarget('player',fighter.id))return;
     this.renderFight(fight,this.scene.combatReward??0);
   }
@@ -461,7 +467,7 @@ export default class CombatPanel {
     else this.scene.tweens.add({targets:bar.fill,scaleX:state.fraction,duration:160,ease:'Sine.easeOut'});
   }
   button({x,y,w,h},label,action,kind) {
-    const bg=this.rect(x,y,w,h,0x477249,0x9bbd82,2);
+    const bg=this.rect(x,y,w,h,0x477249,0x9bbd82,2,5);
     const text=this.text(x,y,label,13,'#fff6dd',true).setOrigin(.5).setAlign('center');
     bg.setInteractive({useHandCursor:true});
     bg.on('pointerdown',(pointer,lx,ly,event)=>{
@@ -473,7 +479,8 @@ export default class CombatPanel {
   labelButton(button,value){
     button.text.setScale(1).setText(value);
     const width=button.bg.width-8;
-    if(button.text.width>width)button.text.setScale(width/button.text.width);
+    const scale=Math.min(1,width/Math.max(1,button.text.width),(button.bg.height-4)/Math.max(1,button.text.height));
+    if(scale<1)button.text.setScale(scale);
   }
   enableButton(button,enabled,visible=true,active=false) {
     button.bg.setVisible(visible);
@@ -624,7 +631,8 @@ export default class CombatPanel {
     this.enableButton(this.attack,done?!this.scene.lootPanel?.blocking:(!selection&&combatAttackChoice(fight,this.selectedSkill).enabled));
     this.refreshSkillButtons(fight,done);
     this.labelButton(this.auto,(this.auto.bg.width<115?'SZYBKA\nWALKA: ':'SZYBKA WALKA\n')+(fight.auto?'WŁ.':'WYŁ.'));
-    this.enableButton(this.auto,!done&&!selection,!done,fight.auto);
+    this.enableButton(this.auto,!done&&!selection&&fight.isAlive('player'),!done,fight.auto);
+    if(this.groupAuto)this.enableButton(this.groupAuto,!done,!done);
     this.updateTurnClock(fight);
   }
   updateTurnClock(fight){
@@ -635,7 +643,7 @@ export default class CombatPanel {
       if(selection){
         label='Wybierz cele: '+selection.selected.length+'/'+selection.plan.required+' · '+secondsLeft(selection.deadline,now)+' s';
       }else if(this.scene.combatWindow){
-        label='Twój ruch'+(fight.provoker('player')?' · Prowokacja':'')+' · '+Math.min(8,secondsLeft(this.scene.combatWindow.deadline,now))+' s';
+        label='Twój ruch'+(fight.provoker('player')?' · Prowokacja':'')+' · '+Math.min((fight.turnTimeMs??8000)/1000,secondsLeft(this.scene.combatWindow.deadline,now))+' s';
       }
     }
     if(this.status.text!==label){
@@ -654,11 +662,12 @@ export default class CombatPanel {
       this.scene.tweens.killTweensOf(this.resourceBar.fill);
       this.enableButton(this.attack,false,false);
       this.enableButton(this.auto,false,false);
+      if(this.groupAuto)this.enableButton(this.groupAuto,false,false);
       for(const b of this.skillButtons)b.bg.disableInteractive();
       this.elements.forEach(o=>o.setVisible(false));
       this.logCamera.setVisible(false);
       this.rect(this.w/2,this.h/2,this.w,this.h,0x251d16);
-      this.rect((this.w-this.rightWidth)/2,this.h/2,Math.min(540,this.w-this.rightWidth-40),260,0x382a20,0xb9956c,2);
+      this.rect((this.w-this.rightWidth)/2,this.h/2,Math.min(540,this.w-this.rightWidth-40),260,0x382a20,0xb9956c,2,9);
       this.text((this.w-this.rightWidth)/2,this.h/2-85,'REKONWALESCENCJA',this.compact?14:25,'#f4d8a1',true).setOrigin(.5);
       this.text((this.w-this.rightWidth)/2,this.h/2-40,'Odpoczywasz w bezpiecznej bazie.',this.compact?12:17,'#e7d2ac').setOrigin(.5).setWordWrapWidth?.(this.w-50,true);
       this.recoveryText=this.text((this.w-this.rightWidth)/2,this.h/2+20,'',40,'#f4d8a1',true).setOrigin(.5);

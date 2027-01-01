@@ -4,6 +4,9 @@ import {DIRECTIONS, MAP_KEY, PLAYER_SPEED, INPUT_TIMEOUT_MS,TICK_MS} from '../sr
 import {connectedMap,playerTouchesPortal,portalArrival} from '../src/world/PortalGeometry.js';
 import {WorldMonsters} from './WorldMonsters.js';
 import {WorldCombat} from './WorldCombat.js';
+import {WorldParty} from './WorldParty.js';
+import {WorldGroupCombat} from './WorldGroupCombat.js';
+import {parseProgression,applyProgression} from '../src/multiplayer/ProgressionProtocol.js';
 import PlayerStats from '../src/player/PlayerStats.js';
 import InventorySystem from '../src/items/InventorySystem.js';
 import {itemDefinition} from '../src/items/ItemCatalog.js';
@@ -13,9 +16,10 @@ export class WorldSession{
   constructor(mapOrMaps,options={}){
     this.maps=mapOrMaps instanceof Map?mapOrMaps:new Map([[MAP_KEY,mapOrMaps]]);
     this.map=this.maps.get(MAP_KEY);if(!this.map)throw new Error('Brak mapy startowej.');
-    this.players=new Map();this.groundDrops=new Map();this.nextNumber=1;this.sequence=0;this.now=0;this.wallClock=options.wallClock??Date.now;
+    this.players=new Map();this.offlinePlayers=new Map();this.groundDrops=new Map();this.nextNumber=1;this.sequence=0;this.now=0;this.wallClock=options.wallClock??Date.now;
     this.monsters=new WorldMonsters(this.maps);
     this.combat=new WorldCombat(this,options);
+    this.party=new WorldParty(this);this.groupCombat=new WorldGroupCombat(this,this.combat,options.random??Math.random);
   }
   join(record=null,now=this.now){
     // Świat samodzielny w testach może utworzyć postać techniczną; serwer
@@ -29,6 +33,10 @@ export class WorldSession{
       ({character,inventory}=createCharacterState({id,nickname}));
     }
     if(this.players.has(id))throw new Error('Postać jest już online.');
+    const retained=this.offlinePlayers.get(id);
+    if(retained){
+      this.offlinePlayers.delete(id);this.players.set(id,retained);this.combat.touch(retained);return retained;
+    }
     this.now=Math.max(this.now,now);
     const mapKey=record&&this.maps.has(record.mapKey)?record.mapKey:MAP_KEY,map=this.maps.get(mapKey);
     const saved=record&&!record.isNew&&{x:record.x,y:record.y};
@@ -45,7 +53,13 @@ export class WorldSession{
     if(p.recoveryUntilEpoch!=null||!PlayerStats.isAlive(character))this.combat.resumeRecovery(p,this.now);
     return p;
   }
-  leave(id){const p=this.players.get(id);if(p)this.combat.disconnect(p);this.players.delete(id);}
+  leave(id){
+    const p=this.players.get(id);if(!p)return;
+    const retained=Boolean(p.combat?.group);
+    if(retained){this.offlinePlayers.set(id,p);this.groupCombat.disconnect(p);}
+    else this.combat.disconnect(p);
+    this.players.delete(id);this.party.disconnect(id,retained);
+  }
   stop(p){p.input=null;p.route=[];p.targetMonster=null;p.moving=false;}
   canStartMonster(p,m){
     if(!m?.active||m.engagedBy||m.mapKey!==p.mapKey||p.combat||p.lootDelivery?.pending.length||!PlayerStats.isAlive(p.character))return false;
@@ -53,14 +67,30 @@ export class WorldSession{
     return Math.hypot(p.x-m.x,p.y-m.y)<=76&&
       map.clearSight({x:p.x,y:p.y+16},{x:m.x,y:m.y+15});
   }
-  tryStartCombat(p,m,now){
-    return this.combat.start(p,m,now);
+  tryStartCombat(p,m,now,quick=false){
+    if(!this.canStartMonster(p,m))return false;
+    const {allies,enemies}=this.groupCombat.membersFor(p,m);
+    if(allies.length>1||enemies.length>1){
+      if(!this.groupCombat.start(p,m,now,allies,enemies))return false;
+      if(quick){
+        const g=p.combat.group;
+        this.groupCombat.command(p,{type:g.leader===p.id?'combatGroupAuto':'combatAuto',fightId:g.id,enabled:true},now);
+      }
+      return true;
+    }
+    if(!this.combat.start(p,m,now))return false;
+    if(quick)this.combat.command(p,{type:'combatAuto',fightId:p.combat.id,enabled:true},now);
+    return true;
   }
   command(id,cmd,now){
     const p=this.players.get(id);if(!p||!cmd)return false;
     this.now=Math.max(this.now,now);
     now=this.now;
-    if(['combatAttack','combatAuto','combatFinish'].includes(cmd.type))return this.combat.command(p,cmd,now);
+    if(['partyInvite','partyRespond','partyKick','partyLeave','partyInviteNearby','partyPrivacy','friendAdd','friendAddByNick','friendRespond','friendRemove','enemyAdd','enemyAddByNick','enemyRemove'].includes(cmd.type))return this.party.command(p,cmd,now);
+    if(['combatAttack','combatAuto','combatFinish','combatTarget','combatGroupAuto','lootVote','lootConfirm'].includes(cmd.type)){
+      if(p.combat?.group)return this.groupCombat.command(p,cmd,now);
+      return this.combat.command(p,cmd,now);
+    }
     if(p.combat||p.lootDelivery?.pending.length){if(cmd.type==='stop'){this.stop(p);return true;}return false;}
     if(!PlayerStats.isAlive(p.character))return false;
     const map=this.maps.get(p.mapKey);
@@ -87,13 +117,23 @@ export class WorldSession{
       case 'engageMonster':{
         const m=this.monsters.get(cmd.id);
         if(!m?.active||m.engagedBy||m.mapKey!==p.mapKey||p.combat||p.lootDelivery?.pending.length||!PlayerStats.isAlive(p.character))return false;
-        if(this.tryStartCombat(p,m,now))return true;
+        if(this.tryStartCombat(p,m,now,cmd.mode==='quick'))return true;
+        if(cmd.mode!==undefined)return false; // Jawne LPM/PPM wymagają sąsiedztwa.
         this.stop(p);p.route=map.route(p,m);
         if(!p.route.length)return false;
         p.targetMonster=m.id;return true;
       }
       default:return false;
     }
+  }
+  progressionAction(id,raw){
+    const p=this.players.get(id),cmd=parseProgression(raw);
+    const fail=(message,stale=false)=>({ok:false,message,stale});
+    if(!p||!cmd)return fail('Nieprawidłowa operacja rozwoju.');
+    if(cmd.version!==p.combatVersion)return fail('Postać się zmieniła. Spróbuj ponownie.',true);
+    if(p.combat||p.lootDelivery?.pending.length||!PlayerStats.isAlive(p.character))return fail('Rozwijaj postać poza walką.');
+    if(!applyProgression(p.character,cmd))return fail('Nie można wykonać tej operacji.');
+    this.stop(p);this.combat.touch(p);return {ok:true,message:'Zapisano rozwój postaci.'};
   }
   inventoryCheckpoint(p){
     const character=structuredClone(p.character),version=p.combatVersion,delivery=p.lootDelivery;
@@ -168,6 +208,7 @@ export class WorldSession{
     this.now=Math.max(this.now,now);now=this.now;
     // Respawn nie zależy od liczby graczy ani obecności na mapie.
     const changed=this.monsters.tick(now);
+    this.party.prune(now);this.groupCombat.tick(now);
     for(const [id,entry] of this.groundDrops)if(now>=entry.expiresAt)this.groundDrops.delete(id);
     for(const p of this.players.values()){
       const map=this.maps.get(p.mapKey);
@@ -178,7 +219,7 @@ export class WorldSession{
       }
       if(p.lootDelivery?.pending.length&&now>=p.lootDelivery.deadline)this.combat.processLoot(p,now);
       if(p.lootDelivery?.pending.length){this.stop(p);continue;}
-      if(p.combat){this.combat.tick(p,now);this.stop(p);continue;}
+      if(p.combat){if(!p.combat.group)this.combat.tick(p,now);this.stop(p);continue;}
       let dx=0,dy=0,limit=PLAYER_SPEED*TICK_MS/1000;
       if(p.input&&now-p.inputAt>=INPUT_TIMEOUT_MS)p.input=null;
       if(p.targetMonster){
@@ -214,7 +255,7 @@ export class WorldSession{
   }
   snapshot(id=null){
     const self=id?this.players.get(id):null,mapKey=self?.mapKey;
-    return {type:'snapshot',seq:this.sequence,onlineCount:this.players.size,
+    return {type:'snapshot',seq:this.sequence,onlineCount:this.players.size,...(self?{partyState:this.party.view(id)}:{}),
       players:[...this.players.values()].filter(p=>!mapKey||p.mapKey===mapKey)
         .map(({id,nickname,mapKey,x,y,direction,moving,positionVersion})=>({id,nickname,mapKey,x,y,direction,moving,positionVersion})),
       monsters:this.monsters.snapshot(mapKey,this.now),

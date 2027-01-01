@@ -1,3 +1,4 @@
+import {roundedBox} from './WindowSkin.js';
 
 import Phaser from 'phaser';
 
@@ -19,9 +20,7 @@ const UI = {
     const menuX = x; // Pozycja ograniczona w pozycjaNPCNaInterfejsie().
     const menuY = y;
 
-    const tlo = this.add.rectangle(
-      menuX, menuY, szerokosc, wysokosc, 0x222222, 0.97
-    );
+    const tlo=roundedBox(this,menuX,menuY,szerokosc,wysokosc,0x222222,.97,6);
 
     tlo.setOrigin(0, 0);
     tlo.setStrokeStyle(2, 0xc6a45c);
@@ -192,9 +191,7 @@ const UI = {
   },
 
   utworzPanelDialogu() {
-    const tlo = this.add.rectangle(
-      400, 485, 800, 200, 0x211a12, 0.97
-    );
+    const tlo=roundedBox(this,400,485,800,200,0x211a12,.97,9);
 
     tlo.setStrokeStyle(2, 0xc6a45c);
     tlo.setScrollFactor(0);
@@ -217,9 +214,7 @@ const UI = {
   dodajOdpowiedzDialogu(
     x, y, szerokosc, wysokosc, numer, napis, akcja
   ) {
-    const tlo = this.add.rectangle(
-      x, y, szerokosc, wysokosc, 0x382c20, 0.95
-    );
+    const tlo=roundedBox(this,x,y,szerokosc,wysokosc,0x382c20,.95,4);
 
     tlo.setOrigin(0, 0);
     tlo.setStrokeStyle(1, 0x80613a);

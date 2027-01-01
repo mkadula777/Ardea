@@ -12,7 +12,7 @@ import {PROTOCOL_VERSION,SOCKET_PATH,TICK_MS,parseCommand} from '../src/multipla
 export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.now,
   random=Math.random,dbPath=DEFAULT_DB_PATH,wallClock=Date.now}={}){
   const world=new WorldSession(maps??map??loadWorldMaps(),{random,wallClock});
-  const accounts=new AccountStore(dbPath);
+  const accounts=new AccountStore(dbPath);world.contactStore=accounts;
   const history=new ChatHistory({clock:chatClock});
   const server=http.createServer((req,res)=>{
     res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8'});res.end('Ardea – lokalny serwer WebSocket.');
@@ -37,9 +37,19 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
       return false;
     }
   };
+  function flushGroups(){
+    const dirty=world.groupCombat.dirty;if(!dirty.size)return true;
+    try{
+      accounts.saveMany([...dirty.values()]);
+      for(const c of clients.values()){
+        const p=dirty.get(c.id);if(p){c.savedVersion=p.combatVersion;c.savedMap=p.mapKey;}
+      }
+      dirty.clear();return true;
+    }catch(error){console.error('Nie można zapisać walki grupowej:',error.message);return false;}
+  }
   function detach(c,ws){
     const p=c.id&&world.players.get(c.id);if(!p)return true;
-    const saved=persist(p,ws);world.leave(p.id);c.id=null;return saved;
+    const saved=flushGroups()&&persist(p,ws);world.leave(p.id);c.id=null;flushGroups();return saved;
   }
   server.on('upgrade',(req,socket,head)=>{
     let localOrigin=false;
@@ -64,13 +74,14 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
       if(closing||ws.readyState!==WebSocket.OPEN||!clients.has(ws))return;
       if(result.error){authError(ws,result.error);return;}
       if(world.players.has(result.record.character.id)){authError(ws,'To konto jest już zalogowane. Najpierw wyloguj się z drugiego okna.');return;}
+      if(!flushGroups()){authError(ws,'Błąd zapisu świata. Spróbuj ponownie.');return;}
       const p=world.join(result.record,performance.now());
-      c.id=p.id;c.chatMap=p.mapKey;c.combatVersion=p.combatVersion;c.savedVersion=p.combatVersion;c.savedMap=p.mapKey;
+      c.id=p.id;c.chatMap=p.mapKey;c.partyId=world.party.party(p.id)?.id??null;c.combatVersion=p.combatVersion;c.savedVersion=p.combatVersion;c.savedMap=p.mapKey;
       if(!persist(p,ws))return;
       send(ws,{type:'welcome',version:PROTOCOL_VERSION,selfId:p.id,character:p.character,characterVersion:p.combatVersion,hasCombat:Boolean(p.combat||p.lootDelivery)});
       send(ws,world.snapshot(p.id));
       if((p.combat||p.lootDelivery)&&!send(ws,world.combat.packet(p,world.now)))c.combatVersion=-1;
-      send(ws,history.snapshot(p.mapKey));
+      send(ws,history.snapshot(p.mapKey,world.party.party(p.id)?.id??null,p.id));
     }catch(error){
       console.error('Błąd obsługi konta:',error.message);
       if(ws.readyState===WebSocket.OPEN&&!closing)authError(ws,'Nie udało się zalogować. Spróbuj ponownie.');
@@ -97,11 +108,25 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
       }
       const p=world.players.get(c.id);
       if(!p)return;
-      const cmd=parseCommand(raw);if(!cmd)return;
+      const cmd=parseCommand(raw);if(!cmd||!flushGroups())return;
       if(cmd.type==='logout'){
         const saved=detach(c,ws);
         if(saved)send(ws,{type:'loggedOut'});
         ws.close(saved?1000:1011,saved?'Wylogowano':'Błąd zapisu');return;
+      }
+      if(cmd.type==='progression'){
+        const checkpoint=world.inventoryCheckpoint(p);
+        const result=world.progressionAction(p.id,cmd);
+        if(result.ok){
+          if(!persist(p,ws)){checkpoint();return;}
+          c.savedVersion=p.combatVersion;c.savedMap=p.mapKey;c.combatVersion=p.combatVersion;
+          if(!send(ws,{type:'progressionResult',requestId:cmd.requestId,ok:true,version:p.combatVersion,character:p.character,message:result.message}))
+            ws.close(1013,'Ponów logowanie');
+        }else{
+          if(result.stale&&send(ws,world.combat.packet(p,world.now)))c.combatVersion=p.combatVersion;
+          send(ws,{type:'progressionResult',requestId:cmd.requestId,ok:false,message:result.message});
+        }
+        return;
       }
       if(cmd.type==='inventory'){
         // Jeżeli trwały zapis się nie powiedzie, nie zostawiamy fantomowego
@@ -130,9 +155,32 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
       }
       if(cmd.type==='chat'){
         if(now-c.lastChat<600)return;c.lastChat=now;
-        const message=history.add(p,cmd);broadcast(message,message.mapKey);return;
+        if(cmd.channel==='Prywatny'){
+          const target=world.players.get(cmd.targetId);
+          if(!target||target===p){send(ws,{type:'chat',nickname:'System',channel:'System',body:'Odbiorca jest niedostępny.'});return;}
+          const message=history.addPrivate(p,target,cmd);
+          for(const [socket,client] of clients)if(client.id===p.id||client.id===target.id)send(socket,message);
+        }else if(cmd.channel==='Grupa'){
+          const party=world.party.party(p.id);
+          if(!party){send(ws,{type:'chat',nickname:'System',channel:'System',body:'Nie należysz do drużyny.'});return;}
+          const message=history.add(p,cmd,party.id);
+          for(const [socket,client] of clients)if(party.ids.includes(client.id))send(socket,message);
+        }else{const message=history.add(p,cmd);broadcast(message,message.mapKey);}
+        return;
       }
-      if(!world.command(p.id,cmd,now)&&cmd.type==='engageMonster')send(ws,{type:'chat',nickname:'System',channel:'System',body:'Potwór jest niedostępny lub już walczy.'});
+      const contact=cmd.type.startsWith('friend')||cmd.type.startsWith('enemy');
+      const pending=cmd.type==='friendRespond'?world.party.friendInvites.get(p.id):null;
+      const accepted=world.command(p.id,cmd,now);
+      if(contact){
+        const messages={friendAdd:'Wysłano zaproszenie do kamratów.',friendAddByNick:'Wysłano zaproszenie do kamratów.',friendRespond:cmd.accept?'Dodano kamrata.':'Odrzucono zaproszenie.',friendRemove:'Usunięto kamrata.',enemyAdd:'Dodano wroga.',enemyAddByNick:'Dodano wroga.',enemyRemove:'Usunięto wroga.'};
+        const error=cmd.type.startsWith('friendAdd')?'Nie można zaprosić: gracz offline, nieznany, już jest kamratem lub zaproszenie oczekuje.':cmd.type.startsWith('enemyAdd')?'Nie można dodać wroga. Sprawdź nick i listę.':'Nie można wykonać tej operacji.';
+        send(ws,{type:'contactResult',action:cmd.type,ok:accepted,message:accepted?messages[cmd.type]:error});
+        if(accepted&&pending&&cmd.type==='friendRespond'&&pending.token===cmd.token)for(const [socket,client] of clients)if(client.id===pending.from)
+          send(socket,{type:'contactResult',ok:true,message:p.nickname+(cmd.accept?' przyjął zaproszenie do kamratów.':' odrzucił zaproszenie do kamratów.')});
+      }
+      if(!accepted&&(cmd.type==='engageMonster'||cmd.type.startsWith('party')))send(ws,{type:'chat',nickname:'System',channel:'System',
+        body:cmd.type==='engageMonster'?'Podejdź do potwora lub wybierz dostępnego przeciwnika.':cmd.type==='partyInviteNearby'?'Brak pobliskich graczy, których można teraz zaprosić.':'Nie można wykonać operacji drużyny lub kontaktów.'});
+      if(!flushGroups())return;
       if(p.combatVersion!==c.savedVersion||p.mapKey!==c.savedMap){
         if(persist(p,ws)){c.savedVersion=p.combatVersion;c.savedMap=p.mapKey;}
       }
@@ -140,7 +188,9 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
     ws.on('close',()=>{clients.delete(ws);detach(c);});
   });
   const timer=setInterval(()=>{
+    if(!flushGroups())return;
     world.tick(performance.now());
+    if(!flushGroups())return;
     for(const [ws,c] of clients){
       const p=world.players.get(c.id);if(!p)continue;
       if(p.combatVersion!==c.savedVersion||p.mapKey!==c.savedMap){
@@ -149,12 +199,13 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
       }
       send(ws,world.snapshot(c.id));
       if(c.combatVersion!==p.combatVersion&&send(ws,world.combat.packet(p,world.now)))c.combatVersion=p.combatVersion;
-      if(c.chatMap!==p.mapKey&&ws.readyState===WebSocket.OPEN&&ws.bufferedAmount<64*1024){
-        send(ws,history.snapshot(p.mapKey));c.chatMap=p.mapKey;
+      const partyId=world.party.party(p.id)?.id??null;
+      if((c.chatMap!==p.mapKey||c.partyId!==partyId)&&ws.readyState===WebSocket.OPEN&&ws.bufferedAmount<64*1024){
+        send(ws,history.snapshot(p.mapKey,partyId,p.id));c.chatMap=p.mapKey;c.partyId=partyId;
       }
     }
   },TICK_MS);
-  const saveTimer=setInterval(()=>{for(const [ws,c] of clients){const p=world.players.get(c.id);if(p)persist(p,ws);}},5000);
+  const saveTimer=setInterval(()=>{if(!flushGroups())return;for(const [ws,c] of clients){const p=world.players.get(c.id);if(p)persist(p,ws);}},5000);
   const historyTimer=setInterval(()=>history.prune(),1000);
   const heartbeat=setInterval(()=>{
     for(const [ws,c] of clients){
@@ -167,7 +218,7 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
   let closePromise=null;
   const close=()=>closePromise??=(async()=>{
     closing=true;clearInterval(timer);clearInterval(saveTimer);clearInterval(heartbeat);clearInterval(historyTimer);
-    for(const [ws,c] of clients){detach(c);ws.terminate();}
+    for(const [ws,c] of clients){detach(c);ws.terminate();}flushGroups();
     await new Promise(resolve=>wss.close(()=>resolve()));
     await Promise.allSettled([...pendingAuth]);
     await new Promise(resolve=>server.close(()=>resolve()));

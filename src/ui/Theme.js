@@ -6,7 +6,7 @@ export const THEMES = {
   forest:    {name:'Leśny',       frame:'#495144',backdrop:'#2c332b',panel:'#3b4338',surface:'#454d40',inset:'#30392f',slot:'#353e34',button:'#4a5545',hover:'#59654f',slotHover:'#4c5848',active:'#606e52',border:'#74816b',slotBorder:'#54624f',text:'#dde0d2',muted:'#b5bca9',accent:'#e3dfc5'},
   graphite:  {name:'Grafitowy',   frame:'#4b4c50',backdrop:'#2c2d30',panel:'#38393c',surface:'#414246',inset:'#2c2d30',slot:'#323336',button:'#48494d',hover:'#55565c',slotHover:'#46474c',active:'#5c6066',border:'#6e7076',slotBorder:'#515258',text:'#dedee0',muted:'#b6b7ba',accent:'#e2e1de'},
   parchment: {name:'Pergaminowy', frame:'#847761',backdrop:'#5f5547',panel:'#c0b198',surface:'#c9bba2',inset:'#d1c5ae',slot:'#b0a28b',button:'#b4a58c',hover:'#a89980',slotHover:'#c0b29b',active:'#a5977d',border:'#8e806a',slotBorder:'#998b75',text:'#3d3830',muted:'#585044',accent:'#3d3830'},
-  classic:   {name:'Klasyczny',   frame:'#5e5042',backdrop:'#392f28',panel:'#51453c',surface:'#5b4e43',inset:'#433930',slot:'#493d34',button:'#615244',hover:'#6f6051',slotHover:'#615244',active:'#78654e',border:'#85745e',slotBorder:'#695949',text:'#e4dad0',muted:'#c3b4a1',accent:'#e6d7bd'}
+  classic:   {name:'Klasyczny',   frame:'#544333',backdrop:'#30271f',panel:'#493b2e',surface:'#5a4938',inset:'#352b22',slot:'#44362a',button:'#5d4935',hover:'#70583e',slotHover:'#64513c',active:'#846744',border:'#a1875d',slotBorder:'#756047',text:'#f0e2cd',muted:'#c5b194',accent:'#f0d7ae'}
 };
 for(const [id,p] of Object.entries(THEMES)){
   const light=id==='parchment';
@@ -14,7 +14,8 @@ for(const [id,p] of Object.entries(THEMES)){
     // EXPerience and health are universal, not theme-dependent.
     exp:'#e2bd4f',hp:'#a74743',gold:light?'#70501a':'#d9b866',
     damage:light?'#882f2e':'#e4abab',blue:light?'#254d78':'#a2c6e2',
-    positive:light?'#285b26':'#b8d5a5'
+    positive:light?'#285b26':'#b8d5a5',
+    chatSurface:light?'#453a2e':p.inset,chatActive:light?'#6a5741':p.active
   });
 }
 const roleByColor = {};
@@ -32,7 +33,7 @@ const groups = {
 };
 for(const [role,values] of Object.entries(groups))for(const value of values)roleByColor[value]=role;
 const hex = n => typeof n === 'number' ? n.toString(16).padStart(6,'0') : String(n).replace(/^#/,'').toLowerCase();
-let active='steel';
+let active='classic';
 try { const saved=localStorage.getItem(STORAGE); if(Object.hasOwn(THEMES,saved)) active=saved; } catch {}
 const tracked=new Set(), bound=new WeakSet();
 const map = (value) => {
@@ -57,7 +58,7 @@ function track(o) {
     o[method]=(...next)=>{source=next; return refresh();};
     entries.push(refresh);refresh();
   };
-  if(o.type==='Rectangle'||o.type==='Ellipse'||o.type==='Arc'){
+  if(o.type==='Rectangle'||o.type==='Ellipse'||o.type==='Arc'||o.ardeaRadius!=null){
     if(o.isFilled)install('setFillStyle',[o.fillColor,o.fillAlpha]);
     if(o.isStroked)install('setStrokeStyle',[o.lineWidth,o.strokeColor,o.strokeAlpha]);
   }
@@ -101,7 +102,7 @@ export const Theme = {
     return true;
   }
 };
-export const LAYOUT = Object.freeze({width:1280,height:600,panel:360,mapNameRow:16,chatTop:396,chatBottom:594,statsX:10,statsW:126,statsEnd:350,extraRow:19,extraCount:12});
+export const LAYOUT = Object.freeze({width:1280,height:600,panel:360,mapNameRow:16,chatTop:356,chatBottom:594,statsX:10,statsW:126,statsEnd:350,extraRow:19,extraCount:12});
 
 // Preserve tile aspect ratio. Only fullscreen can add logical rows.
 export function fullscreenHeight(width,height,fullscreen){

@@ -1673,3 +1673,26 @@ test('Władca ma miejsce na rangę w formacji, zwykłe potwory nie potrzebują d
     assert.ok(slots.every(s=>s.visualH>0&&s.hitTop>=area.y&&s.hitBottom<=area.y+area.height));
   }
 });
+
+
+test('Przycisk AUTO DRUŻYNY tylko dla dowódcy, pod pozostałymi akcjami, bez kolizji z umiejętnościami',()=>{
+  const rect=r=>({left:r.x-r.w/2,right:r.x+r.w/2,top:r.y-r.h/2,bottom:r.y+r.h/2});
+  const noOverlap=(a,b)=>a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top;
+  for(const w of [220,320,430,510,699,700,860,1004,1440])for(const h of [600,700,900])
+    for(const skillCount of [4,5,6,7]){
+      const normal=combatLayout(w,h,{grouped:true,skillCount});
+      const leader=combatLayout(w,h,{grouped:true,skillCount,groupAuto:true});
+      assert.equal(normal.buttons.groupAuto,undefined);
+      const {attack,auto,groupAuto}=leader.buttons;
+      assert.equal(attack.x,groupAuto.x);assert.equal(auto.x,groupAuto.x);
+      assert.ok(attack.y<auto.y&&auto.y<groupAuto.y);
+      const boxes=[leader.status,leader.resource,attack,auto,groupAuto,...leader.tiles,
+        {...leader.skillHeading,h:13}].map(rect);
+      for(const b of boxes){
+        assert.ok(b.left>=leader.ax-1e-8&&b.right<=leader.ax+leader.aw+1e-8);
+        assert.ok(b.top>=leader.controlTop&&b.bottom<=leader.controlTop+leader.controlH);
+      }
+      for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++)
+        assert.ok(noOverlap(boxes[i],boxes[j]),JSON.stringify({w,h,skillCount,i,j}));
+    }
+});

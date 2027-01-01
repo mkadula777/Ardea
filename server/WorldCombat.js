@@ -37,7 +37,7 @@ export class WorldCombat{
     const fight=new TurnFight(p.character,enemy,this.random);
     this.world.stop(p);p.lootDelivery=null;
     m.engagedBy=p.id;
-    p.combat={id:randomUUID(),phase:'fight',monsterId:m.id,fight,readyAt:now,deadline:now+TURN_TIME_MS,reward:0,loot:[],settled:false};
+    p.combat={id:randomUUID(),phase:'fight',monsterId:m.id,fight,readyAt:now,deadline:now+TURN_TIME_MS,reward:0,loot:[],settled:false,missed:0};
     this.touch(p);return true;
   }
   release(p,c){
@@ -119,10 +119,12 @@ export class WorldCombat{
       case 'combatAttack':
         if(f.result||f.auto||f.turn!=='player'||f.isStunned('player')||cmd.turn!==f.turns||
           now<c.readyAt||now>=c.deadline)return false;
-        return this.step(p,c,now,false,cmd.skillId??null);
+        if(cmd.targetIds!==undefined)return false;
+        if(!this.step(p,c,now,false,cmd.skillId??null))return false;
+        c.missed=0;return true;
       case 'combatAuto':
         if(f.result||typeof cmd.enabled!=='boolean')return false;
-        if(f.auto!==cmd.enabled){f.auto=cmd.enabled;this.touch(p);}
+        if(f.auto!==cmd.enabled){f.auto=cmd.enabled;if(!f.auto)c.missed=0;this.touch(p);}
         return true;
       case 'combatFinish':
         if(!f.result||!c.settled||p.lootDelivery?.pending.length)return false;
@@ -162,10 +164,17 @@ export class WorldCombat{
     }
     const f=c.fight;
     if(f.result)return;
-    if(f.auto)this.step(p,c,now,true);
+    if(f.auto){
+      const started=performance.now();
+      for(let i=0;i<128&&!f.result&&performance.now()-started<6;i++)if(!this.step(p,c,now,true))break;
+    }
     else if(now>=c.readyAt){
       if(f.turn!=='player'||f.isStunned(f.turn))this.step(p,c,now,true);
-      else if(now>=c.deadline)this.step(p,c,now,false);
+      else if(now>=c.deadline){
+        c.missed=(c.missed??0)+1;
+        if(c.missed>=3){f.auto=true;f.system('Włączono autowalkę po 3 pominiętych turach.');}
+        this.step(p,c,now,false);
+      }
     }
   }
   disconnect(p){
@@ -174,13 +183,14 @@ export class WorldCombat{
   }
   packet(p,now){
     const c=p.combat;
+    if(c?.group)return this.world.groupCombat.packet(p,now);
     const packet={type:'combatState',version:p.combatVersion,character:p.character,state:null,lootView:p.lootDelivery?.view(now)??null};
     if(!c)return packet;
     if(c.phase==='recovery'){
       packet.state={id:c.id,phase:c.phase,remainingMs:Math.max(0,Math.round(c.recoveryUntil-now))};return packet;
     }
     const f=c.fight,ids=f.tieOrder;
-    packet.state={id:c.id,phase:c.phase,turn:f.turn,turns:f.turns,auto:f.auto,result:f.result,
+    packet.state={id:c.id,phase:c.phase,turnTimeMs:TURN_TIME_MS,turn:f.turn,turns:f.turns,auto:f.auto,result:f.result,
       reward:c.reward,loot:c.loot,readyInMs:Math.max(0,c.readyAt-now),deadlineInMs:Math.max(0,c.deadline-now),
       actors:Object.fromEntries(ids.map(id=>[id,combatActorView(f,id,'player')])),
       formations:{player:f.formation('player'),monster:f.formation('monster')},

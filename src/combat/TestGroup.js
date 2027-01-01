@@ -14,7 +14,7 @@ export function createTestEnemies(level,count,{meleeOnly=false}={}){
     const damage=4+Math.floor(level*.32);
     const lo=Math.max(1,Math.floor(damage*.8)),hi=Math.ceil(damage*1.2);
     units.push({
-      name:melee?(meleeOnly?'Wojownik ':'Wilk ')+(j+1):magic?'Mag '+(Math.floor(j/2)+1):'Łucznik '+(Math.floor(j/2)+1),
+      name:melee?(meleeOnly?'Wojownik ':'Wilk ')+(j+1):magic?'Mag '+(Math.floor(j/2)+1):'Traper '+(Math.floor(j/2)+1),
       level:Math.max(1,level+(i%3)-1),attackRange:melee?'melee':'ranged',
       damageType:magic?'magic':'physical',texture:melee&&!meleeOnly?'wilk':'hero',
       frame:melee&&!meleeOnly?undefined:4,tint:melee?undefined:magic?0x9bbdff:0xb1dc96,

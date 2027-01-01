@@ -10,6 +10,7 @@ import UI from '../ui/UI.js';
 import CharacterPanel from '../ui/CharacterPanel.js';
 import GraphicsSettings from '../ui/GraphicsSettings.js';
 import ChatPanel from '../ui/ChatPanel.js';
+import HUDBar from '../ui/HUDBar.js';
 import MapPanel from '../ui/MapPanel.js';
 import ItemPanel from '../ui/ItemPanel.js';
 import LootPanel,{sampleLoot} from '../ui/LootPanel.js';
@@ -285,11 +286,19 @@ class GameScene extends Phaser.Scene {
       const kamera = this.cameras.main;
       if (pointer.x < kamera.x || pointer.x >= kamera.x + kamera.width ||
           pointer.y < kamera.y || pointer.y >= kamera.y + kamera.height) return;
-      if (!pointer.leftButtonDown()) return;
+      const quick=pointer.rightButtonDown();
+      if (!pointer.leftButtonDown()&&!quick) return;
 
       if(this.multiplayerMode){
+        const online=this.onlineScene;
+        if(!quick){
+          const remote=[...online.remotes.values()].find(r=>currentlyOver?.includes(r.sprite)||currentlyOver?.includes(r.label));
+          if(remote){online.partyPanel.openPlayer(remote.target,pointer.x,pointer.y);return;}
+        }
+        online.partyPanel.closeMenu();
         const monster=this.potwory.find(m=>m.aktywny&&currentlyOver?.includes(m.obiekt));
-        if(monster){this.onlineScene?.engageMonster(monster.instanceId);return;}
+        if(monster){this.onlineScene?.engageMonster(monster.instanceId,quick?'quick':'manual');return;}
+        if(quick)return;
         const p=kamera.getWorldPoint(pointer.x,pointer.y);
         this.onlineScene?.go(p.x,p.y);
         return;
@@ -298,9 +307,11 @@ class GameScene extends Phaser.Scene {
       if (currentlyOver && currentlyOver.includes(this.starzec)) return;
       if (currentlyOver && currentlyOver.includes(this.wilk)) {
         const potwor = this.potwory.find(p => p.obiekt === this.wilk);
-        this.podejdzDoPotwora(potwor);
+        if(this.graczBliskoPotwora(potwor)){this.rozpocznijWalke(potwor);if(quick&&this.combatPanel)this.przelaczAutomatWalki();}
+        else this.chatPanel?.addMessage('System','Podejdź do potwora.','System');
         return;
       }
+      if(quick)return;
       this.celPotwora = null;
 
       const punkt = this.cameras.main.getWorldPoint(
@@ -313,6 +324,7 @@ class GameScene extends Phaser.Scene {
       this.ustawCel(punkt.x, punkt.y);
     });
 
+    this.input.mouse?.disableContextMenu();
     this.utworzPanelPostaci();
     this.inicjalizujUstawieniaGrafiki();
     this.chatPanel = new ChatPanel(this);
@@ -343,6 +355,7 @@ class GameScene extends Phaser.Scene {
     }
     this.skillPanel = new SkillPanel(this,this.chatPanel.root);
     if(this.multiplayerMode)this.onlineScene=new OnlineScene(this);
+    this.hudBar=new HUDBar(this,this.chatPanel.root);
     if(this.skillTestLevel && new URLSearchParams(window.location.search).get('testMob')==='1'){
       // Osobny tryb deweloperski: ten sam sprite, więcej HP, zero nagrody EXP.
       daneWilka.name='Wilk testowy';
@@ -925,6 +938,7 @@ class GameScene extends Phaser.Scene {
 
   update(time, delta) {
     this.dopasujRozmiarOkna(time);
+    this.hudBar?.update();
     if(this.multiplayerMode){
       this.onlineScene?.update(time,delta);
       this.mapPanel?.update(time);

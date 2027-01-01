@@ -1,3 +1,5 @@
+import {AuraTextureCache} from '../ui/FighterAura.js';
+import {socialRelation,syncMapPlayerAura} from '../ui/MapPlayerAura.js';
 import MultiplayerClient from './MultiplayerClient.js';
 import InventorySystem from '../items/InventorySystem.js';
 import {isDirection} from './Protocol.js';
@@ -6,14 +8,16 @@ import OnlineFightView from './OnlineFightView.js';
 import {percentAsHP,publicHPPercent} from '../combat/CombatVisibility.js';
 import CombatPanel from '../ui/CombatPanel.js';
 import LoginPanel from '../ui/LoginPanel.js';
+import PartyPanel from '../ui/PartyPanel.js';
+import {selectionWindow} from '../combat/TurnClock.js';
 
 // Adapter sceny. Dane z serwera są jedynym źródłem położenia online.
 export default class OnlineScene{
   constructor(scene){
     this.scene=scene;this.selfId=null;this.seq=-1;this.self=null;
     this.combatVersion=-1;this.combatId=null;this.combatPhase=null;
-    this.inventorySerial=0;this.inventoryPending=null;
-    this.remotes=new Map();this.monsterStates=new Map();this.lastDirection=null;this.lastSent=-Infinity;this.blocked=false;this.hasPosition=false;this.destroyed=false;
+    this.inventorySerial=0;this.inventoryPending=null;this.progressionPending=null;this.partyId=null;
+    this.remotes=new Map();this.socialAuraCache=new AuraTextureCache(scene);this.monsterStates=new Map();this.lastDirection=null;this.lastSent=-Infinity;this.blocked=false;this.hasPosition=false;this.destroyed=false;
     // Fizyka przeglądarki nie prowadzi postaci online – wyświetla stan serwera.
     scene.zatrzymajRuch();scene.player.body.moves=false;scene.player.body.checkCollision.none=true;
     scene.usunStrefePrzejscia();
@@ -29,6 +33,7 @@ export default class OnlineScene{
     scene.events.once('destroy',()=>this.destroy());
     this.loginPanel=new LoginPanel(scene,command=>this.net?.authenticate(command));
     scene.authPanel=this.loginPanel;
+    this.partyPanel=new PartyPanel(scene,scene.chatPanel.root,cmd=>this.net?.send(cmd));
     this.net=new MultiplayerClient({
       onWelcome:m=>this.welcome(m),onSnapshot:m=>this.snapshot(m),
       onChat:m=>{
@@ -36,8 +41,10 @@ export default class OnlineScene{
         else scene.chatPanel?.addServerMessage(m);
       },
       onChatHistory:m=>scene.chatPanel?.replaceServerHistory(m),
+      onContactResult:m=>{this.partyPanel?.contactResult(m);scene.chatPanel?.addMessage('System',m.message,'System');},
       onCombat:m=>this.applyCombat(m),
       onInventoryResult:m=>this.applyInventoryResult(m),
+      onProgressionResult:m=>this.applyProgressionResult(m),
       onAuthRequired:()=>this.loginPanel.authRequired(),
       onAuthError:message=>this.loginPanel.error(message),
       onLoggedOut:()=>window.location.reload(),
@@ -49,9 +56,9 @@ export default class OnlineScene{
     this.scene.chatPanel?.setMultiplayerStatus(text);
     this.scene.chatPanel?.addMessage('System',text,'System');
     if(text.startsWith('Rozłączono')||text.startsWith('Brak połączenia')||text.startsWith('Niezgodna')){
-      this.self=null;this.selfId=null;this.inventoryPending=null;this.closeCombat();
+      this.self=null;this.selfId=null;this.inventoryPending=null;this.progressionPending=null;this.partyPanel?.close();this.partyPanel?.update(null,[],null);this.closeCombat();
       this.loginPanel?.disconnected(text);
-      this.scene.chatPanel?.setLoggedIn(false);
+      this.scene.chatPanel?.setLoggedIn(false);this.scene.chatPanel?.setChatSelf?.(null);
       for(const id of this.remotes.keys())this.removeRemote(id);
       this.scene.player.anims.stop();
       for(const m of this.scene.potwory)m.aktywny=false;
@@ -60,7 +67,7 @@ export default class OnlineScene{
   }
   welcome(m){
     const s=this.scene;
-    this.selfId=m.selfId;this.seq=-1;this.hasPosition=false;
+    this.selfId=m.selfId;this.scene.chatPanel?.setChatSelf?.(m.selfId);this.seq=-1;this.hasPosition=false;
     this.combatVersion=Number.isSafeInteger(m.characterVersion)?m.characterVersion-(m.hasCombat?1:0):0;
     this.inventoryPending=null;
     this.applyCharacter(m.character);
@@ -78,7 +85,7 @@ export default class OnlineScene{
   }
   canInventoryAct(){
     return Boolean(this.net?.ready&&this.selfId&&this.hasPosition&&this.combatVersion>=0&&
-      !this.inventoryPending&&!this.loginPanel?.isOpen&&(!this.scene.combatPanel||this.scene.lootPanel?.data?.pending?.length));
+      !this.inventoryPending&&!this.progressionPending&&!this.loginPanel?.isOpen&&(!this.scene.combatPanel||this.scene.lootPanel?.data?.pending?.length));
   }
   inventoryAction(action,fields){
     if(!this.canInventoryAct())return false;
@@ -101,6 +108,24 @@ export default class OnlineScene{
     this.inventoryPending=null;
     this.scene.itemPanel?.status({ok:packet.ok,message:packet.message||'Operacja ekwipunku zakończona.'});
   }
+  progressionAction(action,fields){
+    if(!this.net?.ready||!this.selfId||!this.hasPosition||this.combatVersion<0||this.inventoryPending||this.progressionPending||this.scene.combatPanel)return false;
+    const requestId=++this.inventorySerial;
+    if(!this.net.send({type:'progression',requestId,version:this.combatVersion,action,...fields}))return false;
+    this.progressionPending={requestId,expiresAt:performance.now()+5000};this.scene.skillPanel?.render();return true;
+  }
+  applyProgressionResult(packet){
+    if(this.destroyed)return;
+    const pending=this.progressionPending?.requestId===packet.requestId;
+    if(pending)this.progressionPending=null;
+    if(packet.ok&&packet.character?.id===this.selfId&&Number.isSafeInteger(packet.version)&&packet.version>this.combatVersion){
+      this.combatVersion=packet.version;this.applyCharacter(packet.character);
+    }
+    if(pending){
+      this.scene.chatPanel?.addMessage('System',packet.message,'System');
+      if(this.scene.skillPanelOpen)this.scene.skillPanel?.render();
+    }
+  }
   closeCombat(){
     const s=this.scene;
     s.combat=null;s.combatSelection=null;s.combatWindow=null;s.odpoczynekDo=null;
@@ -112,12 +137,13 @@ export default class OnlineScene{
     if(this.destroyed||packet.version<=this.combatVersion)return;
     const s=this.scene;
     this.combatVersion=packet.version;
-    const state=packet.state;
+    const state=packet.state,previous=s.combat,selection=s.combatSelection;
     const newPanel=state&&(this.combatId!==state.id||this.combatPhase!==state.phase||!s.combatPanel);
     if(!state||newPanel)this.closeCombat();
     if(newPanel){
       if(s.worldMapOpen)s.mapPanel?.closeWorld();
       if(s.skillPanelOpen)s.skillPanel?.close();
+      this.partyPanel?.close();
       if(s.ustawieniaOtwarte)s.zamknijUstawieniaGrafiki();
       if(s.journalOpen)s.zamknijDziennikZadan();
       if(s.dialogOpen)s.zamknijDialog();
@@ -126,7 +152,7 @@ export default class OnlineScene{
     }
     this.applyCharacter(packet.character);
     s.lootPanel?.setView(packet.lootView??null);
-    if(!state){s.input.keyboard?.resetKeys();return;}
+    if(!state){s.input.keyboard?.resetKeys();if(s.skillPanelOpen)s.skillPanel?.render();return;}
     this.combatId=state.id;this.combatPhase=state.phase;
     this.lastDirection=null;s.zatrzymajRuch();s.input.keyboard?.resetKeys();
     if(state.phase==='recovery'){
@@ -136,7 +162,7 @@ export default class OnlineScene{
       return;
     }
     s.combat=new OnlineFightView(state);
-    s.combatSelection=null;s.combatReward=state.reward;
+    s.combatSelection=!newPanel&&previous?.turns===state.turns&&!state.result&&!state.auto?selection:null;s.combatReward=state.reward;
     s.combatStepAt=s.time.now+state.readyInMs;
     s.combatWindow={start:s.combatStepAt,deadline:s.time.now+state.deadlineInMs};
     if(!s.combatPanel)s.combatPanel=this.createCombatPanel();
@@ -147,11 +173,42 @@ export default class OnlineScene{
     if(!f||f.result||f.auto||f.turn!=='player'||f.isStunned('player')||
       s.time.now<s.combatStepAt||s.time.now>=s.combatWindow.deadline||
       (skillId!=null&&!f.canUseSkill('player',skillId)))return false;
+    const plan=skillId&&f.targetPlan?.('player',skillId);
+    if(f.group&&plan?.select){
+      if(s.combatSelection)return false;
+      s.combatSelection=selectionWindow(s.time.now,{...s.combatWindow,deadline:Math.max(s.time.now,s.combatWindow.deadline-150)},plan,skillId);
+      s.combatPanel?.renderFight(f,s.combatReward);return true;
+    }
     return this.net.send({type:'combatAttack',fightId:f.id,turn:f.turns,skillId});
+  }
+  confirmTargets(){
+    const s=this.scene,f=s.combat,selection=s.combatSelection;
+    if(!f?.group||!selection||f.turn!=='player'||f.auto)return false;
+    s.combatSelection=null;
+    const sent=this.net.send({type:'combatAttack',fightId:f.id,turn:f.turns,skillId:selection.skillId,targetIds:selection.selected});
+    s.combatPanel?.renderFight(f,s.combatReward);return sent;
+  }
+  chooseTarget(targetId){
+    const f=this.scene.combat;
+    return Boolean(f?.group&&!f.result&&!f.auto&&this.net.send({type:'combatTarget',fightId:f.id,targetId}));
+  }
+  groupAuto(){
+    const f=this.scene.combat;
+    return Boolean(f?.canGroupAuto&&!f.result&&this.net.send({type:'combatGroupAuto',fightId:f.id}));
+  }
+  voteLoot(index,wants){
+    const f=this.scene.combat,id=this.scene.lootPanel?.data?.id;
+    const round=Number(id?.split(':').at(-1));
+    return Boolean(f?.group&&Number.isInteger(round)&&this.net.send({type:'lootVote',fightId:f.id,round,index,wants}));
+  }
+  confirmLoot(){
+    const f=this.scene.combat,id=this.scene.lootPanel?.data?.id;
+    const round=Number(id?.split(':').at(-1));
+    return Boolean(f?.group&&Number.isInteger(round)&&this.net.send({type:'lootConfirm',fightId:f.id,round}));
   }
   toggleAuto(){
     const f=this.scene.combat;
-    if(!f||f.result)return false;
+    if(!f||f.result||this.scene.combatSelection||!f.isAlive('player'))return false;
     return this.net.send({type:'combatAuto',fightId:f.id,enabled:!f.auto});
   }
   finishCombat(){
@@ -161,7 +218,10 @@ export default class OnlineScene{
   updateCombat(){
     const s=this.scene;if(!s.combatPanel)return false;
     if(s.odpoczynekDo!=null)s.combatPanel.renderRecovery(Math.max(0,Math.ceil((s.odpoczynekDo-s.time.now)/1000)));
-    else if(s.combat)s.combatPanel.updateTurnClock(s.combat);
+    else if(s.combat){
+      s.combatPanel.updateTurnClock(s.combat);
+      if(s.combatSelection&&s.time.now>=s.combatSelection.deadline)this.confirmTargets();
+    }
     return true;
   }
   validActor(p){
@@ -224,6 +284,9 @@ export default class OnlineScene{
     const relocate=this.self?.positionVersion!==self.positionVersion;
     this.switchMap(self.mapKey);
     this.self=self;
+    const partyId=m.partyState?.party?.id??null;
+    if(partyId!==this.partyId){this.partyId=partyId;this.scene.chatPanel?.setChatParty?.(partyId);}
+    this.partyPanel?.update(m.partyState,m.players,this.selfId);
     if(!this.hasPosition||relocate){
       this.scene.player.body.reset(self.x,self.y);this.hasPosition=true;
       this.scene.cameras.main.centerOn(self.x,self.y);
@@ -237,11 +300,11 @@ export default class OnlineScene{
       let r=this.remotes.get(p.id);
       if(!r){
         const s=this.scene;
-        const sprite=s.add.sprite(p.x,p.y,'hero',0);
+        const sprite=s.add.sprite(p.x,p.y,'hero',0).setInteractive({useHandCursor:true});
         const label=s.add.text(p.x,p.y-30,p.nickname,{
           fontFamily:'Arial, sans-serif',fontSize:'12px',color:'#b8efb7',
           backgroundColor:'#211a12',padding:{x:4,y:2}
-        }).setResolution(2).setOrigin(.5,1);
+        }).setResolution(2).setOrigin(.5,1).setInteractive({useHandCursor:true});
         for(const cam of s.cameras.cameras)if(cam!==s.cameras.main)cam.ignore([sprite,label]);
         r={sprite,label,target:p};
         this.remotes.set(p.id,r);
@@ -249,15 +312,15 @@ export default class OnlineScene{
       }else if(r.target.positionVersion!==p.positionVersion){
         r.sprite.setPosition(p.x,p.y);
       }
-      r.target=p;
+      r.target=p;r.relation=socialRelation(m.partyState,p.id);
     }
     for(const id of this.remotes.keys())if(!ids.has(id))this.removeRemote(id);
-    this.scene.chatPanel?.setMultiplayerStatus('ONLINE · '+(m.onlineCount??ids.size+1)+' · Na mapie: '+(ids.size+1));
+    
     this.loginPanel?.hide();
   }
   removeRemote(id){
     const r=this.remotes.get(id);if(!r)return;
-    r.sprite.destroy();r.label.destroy();this.remotes.delete(id);this.scene.inniGracze.delete(id);
+    r.aura?.destroy();r.sprite.destroy();r.label.destroy();this.remotes.delete(id);this.scene.inniGracze.delete(id);
   }
   stop(force=false){
     if(force||this.lastDirection!==null)this.net?.send({type:'stop'});
@@ -268,17 +331,23 @@ export default class OnlineScene{
     this.lastDirection=null;
     return this.net.send({type:'go',x,y});
   }
-  engageMonster(id){
+  engageMonster(id,mode='manual'){
     if(!this.net?.ready||this.blocked||document.hidden||typeof id!=='string')return false;
     this.lastDirection=null;
-    return this.net.send({type:'engageMonster',id});
+    return this.net.send({type:'engageMonster',id,mode});
+  }
+  inviteNearby(){
+    if(!this.net?.ready||this.blocked||this.scene.combatPanel)return false;
+    return this.net.send({type:'partyInviteNearby'});
   }
   logout(){return this.net?.send({type:'logout'});}
-  chat(body,channel){
-    if(!['Ogólny','Lokalny'].includes(channel)){
-      this.scene.chatPanel?.addMessage('System','W tym teście działa czat Ogólny i Lokalny.','System');return false;
+  chat(body,channel,targetId){
+    if(!['Ogólny','Lokalny','Grupa','Prywatny'].includes(channel)){
+      this.scene.chatPanel?.addMessage('System','Czat klanowy będzie dostępny po dodaniu klanów.','System');return false;
     }
-    if(!this.net?.send({type:'chat',body,channel})){
+    if(channel==='Grupa'&&!this.partyId){this.scene.chatPanel?.addMessage('System','Nie należysz do drużyny.','System');return false;}
+    if(channel==='Prywatny'&&!targetId){this.scene.chatPanel?.addMessage('System','Wybierz odbiorcę w oknie kompanów albo kliknij nick w wiadomości prywatnej.','System');return false;}
+    if(!this.net?.send({type:'chat',body,channel,...(channel==='Prywatny'?{targetId}:{})})){
       this.scene.chatPanel?.addMessage('System','Najpierw połącz się z serwerem.','System');return false;
     }
     return true;
@@ -309,21 +378,25 @@ export default class OnlineScene{
     };
     if(this.self)follow(s.player,this.self,true);
     for(const r of this.remotes.values()){
-      follow(r.sprite,r.target,false);
+      follow(r.sprite,r.target,false);if(this.socialAuraCache)syncMapPlayerAura(s,r,this.socialAuraCache);
       r.label.setPosition(r.sprite.x,r.sprite.y-29).setDepth(r.sprite.y+50);
     }
   }
   update(time,delta){
     const s=this.scene,k=s.keys;
-    this.render(delta);
+    this.render(delta);this.partyPanel?.tick();
     if(this.inventoryPending&&performance.now()>=this.inventoryPending.expiresAt){
       // Nigdy nie powtarzamy automatycznie operacji, która mogła dojść do serwera.
       this.inventoryPending=null;
       this.scene.itemPanel?.status({ok:false,message:'Brak potwierdzenia. Sprawdź ekwipunek lub zaloguj się ponownie.'});
     }
+    if(this.progressionPending&&performance.now()>=this.progressionPending.expiresAt){
+      this.progressionPending=null;s.chatPanel?.addMessage('System','Brak potwierdzenia rozwoju. Nie ponawiamy automatycznie.','System');
+      if(s.skillPanelOpen)s.skillPanel?.render();
+    }
     if(this.loginPanel?.isOpen||!this.net.ready)return;
     if(this.updateCombat())return;
-    const blocked=s.lootPanel?.blocking||document.hidden||!document.hasFocus()||s.worldMapOpen||s.inventoryBusy||s.skillPanelOpen||s.chatTyping||
+    const blocked=s.lootPanel?.blocking||document.hidden||!document.hasFocus()||s.worldMapOpen||s.inventoryBusy||s.skillPanelOpen||s.partyPanelOpen||s.chatTyping||
       s.ustawieniaOtwarte||s.journalOpen||s.dialogOpen||s.menuNPC;
     if(blocked){
       if(!this.blocked)this.stop(true);
@@ -347,8 +420,8 @@ export default class OnlineScene{
   destroy(){
     if(this.destroyed)return;this.destroyed=true;
     this.stop(true);this.net?.close();
-    this.loginPanel?.destroy();this.scene.authPanel=null;
+    this.loginPanel?.destroy();this.partyPanel?.destroy();this.scene.authPanel=null;
     window.removeEventListener('blur',this.blur);document.removeEventListener('visibilitychange',this.visibility);
-    for(const id of this.remotes.keys())this.removeRemote(id);
+    for(const id of this.remotes.keys())this.removeRemote(id);this.socialAuraCache?.destroy();
   }
 }

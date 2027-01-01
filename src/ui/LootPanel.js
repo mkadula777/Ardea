@@ -11,7 +11,7 @@ export function autoCloseLoot(view,enabled){
 }
 const node=(tag,style='',text)=>{const el=document.createElement(tag);el.style.cssText=style;if(text!=null)el.textContent=text;return el;};
 const button=(text,action)=>{
-  const el=node('button','font:700 12px Arial;color:#f5e9d1;background:#624c36;border:1px solid #b89a6b;border-radius:3px;padding:8px 13px;cursor:pointer;',text);
+  const el=node('button','font:700 12px Arial;color:#f5e9d1;background:#624c36;border:1px solid #b89a6b;border-radius:5px;padding:8px 13px;box-shadow:inset 0 1px 0 #ffffff1a;cursor:pointer;',text);
   el.type='button';el.addEventListener('click',action);return el;
 };
 // U legendy stonowane złoto obejmuje cały panel, także listę przedmiotów.
@@ -49,7 +49,7 @@ function voteControl(wants,action=null,selected=false){
   const palette=VOTE_STYLES[wants?'yes':'no'];
   const element=action?button(palette.label,action):node('strong','',palette.label);
   Object.assign(element.style,{background:palette.background,border:'1px solid '+palette.borderColor,
-    color:palette.color,font:'700 11px Arial, sans-serif',padding:'6px 9px',borderRadius:'3px',
+    color:palette.color,font:'700 11px Arial, sans-serif',padding:'6px 9px',borderRadius:'5px',
     whiteSpace:'nowrap',textAlign:'center',display:'block',boxSizing:'border-box'});
   if(action){
     element.setAttribute('aria-pressed',String(selected));
@@ -83,7 +83,7 @@ export default class LootPanel{
   constructor(scene,root){
     this.scene=scene;this.root=root;this.data=null;this.dismissed=null;this.signature='';this.lastFree=null;
     this.autoClose=readLootAutoClose();this.localDelivery=null;this.localVote=null;this.serial=0;
-    this.el=node('section','box-sizing:border-box;position:absolute;display:none;pointer-events:auto;z-index:9;transform:translate(-50%,-50%);background:#352a20;color:#f4e7d2;border:2px solid #9c8058;border-radius:7px;padding:14px;font:13px Arial,sans-serif;');
+    this.el=node('section','box-sizing:border-box;position:absolute;display:none;pointer-events:auto;z-index:9;transform:translate(-50%,-50%);background:#352a20;color:#f4e7d2;border:2px solid #9c8058;border-radius:10px;padding:14px;font:13px Arial,sans-serif;');
     this.el.setAttribute('aria-label','Łupy');this.el.setAttribute('role','dialog');
     for(const ev of ['pointerdown','pointerup','pointermove','mousedown','mouseup','click','dblclick','contextmenu','wheel'])this.el.addEventListener(ev,e=>e.stopPropagation());
     this.el.className='ardea-loot-dialog';
@@ -144,7 +144,7 @@ export default class LootPanel{
     const detailColor=gold?'#231509':'#e5d8c6';
     this.el.style.background=surface.background;
     this.el.style.borderColor=surface.border;
-    this.el.style.boxShadow=rarity==='legendary'?GOLD_SOFT:rarity==='epic'?EPIC_SOFT:glow?'0 0 12px 3px '+glow+'88,0 0 32px 9px '+glow+'4a,0 6px 20px #000b':'0 5px 16px #0009';
+    this.el.style.boxShadow=rarity==='legendary'?GOLD_SOFT:rarity==='epic'?EPIC_SOFT:glow?'0 0 12px 3px '+glow+'88,0 0 32px 9px '+glow+'4a,0 6px 20px #000b':'inset 0 0 0 2px #251d16,inset 0 0 0 3px #746047,0 5px 16px #0009';
     // Nie restartuj animacji przy zmianie głosu ani odświeżaniu licznika.
     const visualKey=v.id+':'+rarity;
     if(this.visualKey!==visualKey){
@@ -231,9 +231,11 @@ export default class LootPanel{
   }
   vote(index,wants){
     if(this.localVote){this.localVote.vote('player',index,wants,performance.now());this.syncLocalVote();}
+    else if(this.scene.multiplayerMode)this.scene.onlineScene?.voteLoot(index,wants);
   }
   confirmVote(){
     if(this.localVote){this.localVote.confirm('player',performance.now());this.syncLocalVote();}
+    else if(this.scene.multiplayerMode)this.scene.onlineScene?.confirmLoot();
   }
   syncLocalVote(){
     const v=this.localVote,now=performance.now();if(!v)return;

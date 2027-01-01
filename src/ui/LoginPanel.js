@@ -10,12 +10,12 @@ export default class LoginPanel{
       const el=document.createElement(tag);if(style)el.style.cssText=style;if(text!=null)el.textContent=text;return el;
     };
     this.root=node('div','position:absolute;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;overflow:auto;box-sizing:border-box;padding:16px;background:radial-gradient(ellipse at 50% 30%,#364035,#171c19 72%);font:14px Arial,sans-serif;color:#f1e4c4;pointer-events:auto;');
-    const card=node('section','box-sizing:border-box;width:min(410px,100%);max-height:100%;overflow:auto;padding:24px 28px;border:1px solid #aa9564;background:#242821;box-shadow:0 12px 40px #0009,inset 0 0 0 4px #343b2e;border-radius:4px;');
+    const card=node('section','box-sizing:border-box;width:min(410px,100%);max-height:100%;overflow:auto;padding:24px 28px;border:2px solid #aa9564;background:#242821;box-shadow:0 12px 40px #0009;border-radius:8px;');
     const heading=node('h1','margin:0 0 4px;text-align:center;letter-spacing:5px;font:700 35px Georgia,serif;color:#e5c992;','ARDEA');
     heading.style.letterSpacing='5px';
     const subtitle=node('p','margin:0 0 20px;text-align:center;color:#b5b6a1;font-size:12px;','Wejdź do świata gry');
     const tabs=node('div','display:flex;gap:8px;margin-bottom:16px;');
-    const buttonCSS='cursor:pointer;box-sizing:border-box;padding:9px 12px;border:1px solid #897a55;border-radius:3px;color:#f8e9c9;font:600 14px Arial,sans-serif;background:#3a4434;';
+    const buttonCSS='cursor:pointer;box-sizing:border-box;padding:9px 12px;border:1px solid #897a55;border-radius:5px;color:#f8e9c9;font:600 14px Arial,sans-serif;background:#3a4434;';
     this.loginTab=node('button',buttonCSS+'flex:1;','Zaloguj się');
     this.registerTab=node('button',buttonCSS+'flex:1;','Załóż konto');
     this.loginTab.type=this.registerTab.type='button';
@@ -23,7 +23,7 @@ export default class LoginPanel{
     this.registerTab.addEventListener('click',()=>this.setMode('register'));
     tabs.append(this.loginTab,this.registerTab);
     this.form=node('form','display:flex;flex-direction:column;gap:12px;margin:0;');
-    const inputCSS='width:100%;box-sizing:border-box;margin-top:5px;padding:9px 10px;border:1px solid #77755c;border-radius:3px;background:#171c18;color:#f1e4c4;font:15px Arial,sans-serif;outline-color:#c3ab73;';
+    const inputCSS='width:100%;box-sizing:border-box;margin-top:5px;padding:9px 10px;border:1px solid #77755c;border-radius:5px;background:#171c18;color:#f1e4c4;font:15px Arial,sans-serif;outline-color:#c3ab73;';
     const field=(title,type,name,autocomplete,min,max)=>{
       const label=node('label','display:block;color:#dbdac6;font-size:12px;',title);
       const input=node('input',inputCSS);

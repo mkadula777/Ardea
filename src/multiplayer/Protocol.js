@@ -1,6 +1,10 @@
 // Wspólny kontrakt wiadomości. Klient przesyła intencje, nigdy własny stan.
 import {parseInventoryCommand} from './InventoryProtocol.js';
-export const PROTOCOL_VERSION=7;
+import {parseProgression} from './ProgressionProtocol.js';
+import {normalizeNickname} from './AuthProtocol.js';
+export const PROTOCOL_VERSION=11;
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+const actorId=v=>typeof v==='string'&&/^(player|monster)(:[2-6])?$/.test(v);
 export const CHAT_HISTORY_MS=10*60*1000;
 export const CHAT_HISTORY_LIMIT=200;
 export const SOCKET_PATH='/ardea-ws';
@@ -22,20 +26,40 @@ export function parseCommand(raw){
     case 'stop':return {type:'stop'};
     case 'logout':return {type:'logout'};
     case 'inventory':return parseInventoryCommand(x);
-    case 'engageMonster':return typeof x.id==='string'&&x.id.length>0&&x.id.length<=100?{type:'engageMonster',id:x.id}:null;
+    case 'progression':return parseProgression(x);
+    case 'partyInvite':
+    case 'friendAdd':
+    case 'friendRemove':
+    case 'enemyAdd':
+    case 'enemyRemove':
+    case 'partyKick':return uuid(x.targetId)?{type:x.type,targetId:x.targetId}:null;
+    case 'friendAddByNick':case 'enemyAddByNick':{
+      const nickname=normalizeNickname(x.nickname);return nickname?{type:x.type,nickname}:null;
+    }
+    case 'partyInviteNearby':return {type:x.type};
+    case 'partyPrivacy':return ['all','friends','none'].includes(x.mode)?{type:x.type,mode:x.mode}:null;
+    case 'partyLeave':return {type:x.type};
+    case 'friendRespond':
+    case 'partyRespond':return uuid(x.token)&&typeof x.accept==='boolean'?{type:x.type,token:x.token,accept:x.accept}:null;
+    case 'combatTarget':return uuid(x.fightId)&&actorId(x.targetId)?{type:x.type,fightId:x.fightId,targetId:x.targetId}:null;
+    case 'combatGroupAuto':return uuid(x.fightId)?{type:x.type,fightId:x.fightId}:null;
+    case 'lootVote':return uuid(x.fightId)&&Number.isInteger(x.round)&&x.round>=0&&x.round<6&&Number.isSafeInteger(x.index)&&x.index>=0&&x.index<256&&typeof x.wants==='boolean'?{type:x.type,fightId:x.fightId,round:x.round,index:x.index,wants:x.wants}:null;
+    case 'lootConfirm':return uuid(x.fightId)&&Number.isInteger(x.round)&&x.round>=0&&x.round<6?{type:x.type,fightId:x.fightId,round:x.round}:null;
+    case 'engageMonster':return typeof x.id==='string'&&x.id.length>0&&x.id.length<=100&&(x.mode===undefined||['manual','quick'].includes(x.mode))?{type:'engageMonster',id:x.id,...(x.mode===undefined?{}:{mode:x.mode})}:null;
     case 'combatAttack':{
       if(typeof x.fightId!=='string'||x.fightId.length!==36||!Number.isSafeInteger(x.turn)||x.turn<0||
         (x.skillId!=null&&(typeof x.skillId!=='string'||x.skillId.length>64)))return null;
-      return {type:'combatAttack',fightId:x.fightId,turn:x.turn,skillId:x.skillId??null};
+      if(x.targetIds!==undefined&&(!Array.isArray(x.targetIds)||x.targetIds.length>6||!x.targetIds.every(actorId)||new Set(x.targetIds).size!==x.targetIds.length))return null;
+      return {type:'combatAttack',fightId:x.fightId,turn:x.turn,skillId:x.skillId??null,...(x.targetIds===undefined?{}:{targetIds:x.targetIds})};
     }
     case 'combatAuto':
       return typeof x.fightId==='string'&&x.fightId.length===36&&typeof x.enabled==='boolean'?{type:'combatAuto',fightId:x.fightId,enabled:x.enabled}:null;
     case 'combatFinish':
       return typeof x.fightId==='string'&&x.fightId.length===36?{type:'combatFinish',fightId:x.fightId}:null;
     case 'chat':{
-      if(typeof x.body!=='string'||x.body.length>200||!['Ogólny','Lokalny'].includes(x.channel))return null;
+      if(typeof x.body!=='string'||x.body.length>200||!['Ogólny','Lokalny','Grupa','Prywatny'].includes(x.channel))return null;
       const body=x.body.trim();
-      return body?{type:'chat',body,channel:x.channel}:null;
+      return body&&(x.channel!=='Prywatny'||uuid(x.targetId))?{type:'chat',body,channel:x.channel,...(x.channel==='Prywatny'?{targetId:x.targetId}:{})}:null;
     }
     default:return null;
   }

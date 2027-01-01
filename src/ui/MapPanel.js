@@ -1,4 +1,8 @@
+import {SKIN} from './WindowSkin.js';
+import {DockablePanel} from './DockablePanel.js';
+import {hudIcon} from './HUDIcons.js';
 import { Theme } from './Theme.js';
+import { minimapBox } from './HUDLocation.js';
 import { MAP_LINKS, mapInfo, attachTilesets, readMapSource, worldLocations, portalOffset } from '../world/MapCatalog.js';
 import { MARKER_COLORS, actorPoint, fitRect, visibleWorld, mapMarkers, mapToRect, clamp,
   worldBounds, zoomLimits, fitWorld, projectWorld, unprojectWorld, zoomAt, panView, clampView,
@@ -7,7 +11,7 @@ import { buildThumbnail } from '../world/MapThumbnail.js';
 
 const STORAGE='ardea.minimapa.zwinieta.v1';
 const MAX_PREVIEWS=48;
-const buttonStyle='background:var(--ardea-button);color:var(--ardea-text);border:1px solid var(--ardea-border);border-radius:2px;cursor:pointer;font:inherit;padding:5px 7px;white-space:nowrap;box-sizing:border-box;min-width:0;';
+const buttonStyle='background:var(--ardea-button);color:var(--ardea-text);'+SKIN.button+'cursor:pointer;font:inherit;padding:5px 7px;white-space:nowrap;box-sizing:border-box;min-width:0;';
 const el=(tag,style='',text)=>{const a=document.createElement(tag);if(style)a.style.cssText=style;if(text!=null)a.textContent=text;return a;};
 const button=(text,action,title=text)=>{
   const b=el('button',buttonStyle,text);b.type='button';b.title=title;b.setAttribute('aria-label',title);
@@ -27,18 +31,18 @@ export default class MapPanel {
     this.locations=[];this.bounds=worldBounds([]);this.view=null;
     this.worldSize={w:0,h:0,dpr:1};
     this.currentMap=null;this.lastMiniDraw=-Infinity;
-    try{this.collapsed=localStorage.getItem(STORAGE)==='1';}catch{this.collapsed=false;}
+    try{this.collapsed=localStorage.getItem(STORAGE)!=='0';}catch{this.collapsed=false;}
     scene.worldMapOpen=false;
 
-    this.mini=el('section','position:absolute;z-index:1;box-sizing:border-box;display:flex;flex-direction:column;gap:0;pointer-events:auto;background:var(--ardea-panel);border:1px solid var(--ardea-border);border-radius:3px;color:var(--ardea-text);box-shadow:0 2px 6px #0005;font:12px Arial,sans-serif;overflow:hidden;');
+    this.mini=el('section','position:absolute;z-index:1;box-sizing:border-box;display:flex;flex-direction:column;gap:0;pointer-events:auto;color:var(--ardea-text);'+SKIN.surface+SKIN.panel+'font:12px Arial,sans-serif;overflow:hidden;');
     this.mini.setAttribute('aria-label','Minimapa lokacji');
     const miniHeader=el('div','display:flex;align-items:center;gap:3px;padding:3px;box-sizing:border-box;');
     this.toggleMini=button('',()=>this.setCollapsed(!this.collapsed),'Zwiń lub rozwiń minimapę');
-    this.toggleMini.style.flex='1';
-    this.worldButton=button('Świat',()=>this.openWorld(),'Otwórz mapę świata (M)');
-    miniHeader.append(this.toggleMini,this.worldButton);
+    const miniTitle=el('strong','flex:1;text-align:center;padding:5px 0;','Minimapa');
+    const pin=button('',()=>{},'Przypnij minimapę');const icon=hudIcon('pin');icon.style.width='15px';icon.style.height='15px';pin.append(icon);pin.style.padding='4px';
+    miniHeader.append(miniTitle,pin,this.toggleMini);
     this.miniBody=el('div','padding:0 4px 4px;box-sizing:border-box;');
-    this.miniCanvas=el('canvas','display:block;width:100%;aspect-ratio:1/1;height:auto;background:var(--ardea-inset);border:1px solid var(--ardea-slotBorder);box-sizing:border-box;');
+    this.miniCanvas=el('canvas','display:block;width:100%;aspect-ratio:1/1;height:auto;background:var(--ardea-inset);border:1px solid var(--ardea-slotBorder);border-radius:4px;box-sizing:border-box;');
     this.miniCanvas.width=320;this.miniCanvas.height=320;
     this.miniCanvas.setAttribute('aria-label','Podgląd bieżącej mapy i znaczników');
     const legend=el('div','display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 5px;margin:4px 0 0;line-height:1.15;font-size:10px;');
@@ -49,11 +53,12 @@ export default class MapPanel {
     }
     this.miniBody.append(this.miniCanvas,legend);
     this.mini.append(miniHeader,this.miniBody);root.append(this.mini);
+    this.dock=new DockablePanel({root,panel:this.mini,handle:miniTitle,pin,key:'ardea.ui.dock.minimap.v1',getMap:()=>scene.cameras.main,anchor:(m,w)=>({x:m.x+m.width-w,y:m.y})});
     stopEvents(this.mini);
     this.mini.addEventListener('wheel',e=>e.preventDefault(),{passive:false});
     this.applyCollapsed();
 
-    this.world=el('section','position:absolute;z-index:1;box-sizing:border-box;display:none;flex-direction:column;overflow:hidden;pointer-events:auto;font:13px Arial,sans-serif;color:var(--ardea-text);background:var(--ardea-inset);border:1px solid var(--ardea-border);');
+    this.world=el('section','position:absolute;z-index:1;box-sizing:border-box;display:none;flex-direction:column;overflow:hidden;pointer-events:auto;font:13px Arial,sans-serif;color:var(--ardea-text);background:var(--ardea-inset);'+SKIN.window+'');
     this.world.setAttribute('aria-label','Mapa świata');
     const header=el('div','flex:none;display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:34px;padding:5px 8px;box-sizing:border-box;border-bottom:1px solid var(--ardea-border);background:var(--ardea-panel);');
     const title=el('strong','font: bold 16px Georgia,serif;color:var(--ardea-accent);','MAPA ŚWIATA');
@@ -132,12 +137,12 @@ export default class MapPanel {
     return !s.skillPanelOpen&&!s.combatPanel&&!s.dialogOpen&&!s.journalOpen&&!s.ustawieniaOtwarte&&!s.menuNPC;
   }
   applyCollapsed(){
-    this.toggleMini.textContent=this.collapsed?'Minimapa +':'Minimapa −';
+    this.toggleMini.textContent=this.collapsed?'+':'−';
     this.toggleMini.setAttribute('aria-expanded',String(!this.collapsed));
     this.miniBody.style.display=this.collapsed?'none':'block';
   }
   setCollapsed(value){
-    this.collapsed=Boolean(value);this.applyCollapsed();
+    this.collapsed=Boolean(value);this.applyCollapsed();this.sync();
     try{localStorage.setItem(STORAGE,this.collapsed?'1':'0');}catch{}
     if(!this.collapsed)this.drawMini();
     this.focusGame();
@@ -193,23 +198,22 @@ export default class MapPanel {
   sync(){
     const map=this.scene.cameras.main;
     const uiScale=this.scene.kameraPostaci?.zoom||1;
-    const miniW=Math.max(1,Math.min(Math.round(164*uiScale),Math.max(112,Math.floor(map.width*.65)),map.width-16));
+    const miniGeometry=minimapBox(map,uiScale),miniW=miniGeometry.width;
     const key=[map.x,map.y,map.width,map.height,miniW,uiScale].join(':');
     if(key!==this.geometryKey){
       this.geometryKey=key;
-      this.mini.style.left=map.x+map.width-miniW-8+'px';
-      this.mini.style.top=map.y+8+'px';
       this.mini.style.width=miniW+'px';
       this.mini.style.fontSize=Math.max(10,Math.round(12*uiScale))+'px';
       this.world.style.left=map.x+'px';this.world.style.top=map.y+'px';
       this.world.style.width=map.width+'px';this.world.style.height=map.height+'px';
       if(this.scene.worldMapOpen)this.layoutWorldCanvas();
     }
-    const showMini=!this.scene.worldMapOpen&&this.canShowMap();
+    const showMini=!this.collapsed&&!this.scene.worldMapOpen&&this.canShowMap();
     const display=showMini?'flex':'none';
     if(this.mini.style.display!==display){
       this.mini.style.display=display;this.lastMiniDraw=-Infinity;
     }
+    if(showMini)this.dock.layout();
   }
   update(time){
     if(this.scene.currentMap!==this.currentMap||this.info?.key!==this.scene.currentMapKey)this.onMapChanged();
@@ -374,6 +378,6 @@ export default class MapPanel {
   }
   destroy(){
     window.removeEventListener('keydown',this.keyHandler,true);
-    this.scene.worldMapOpen=false;this.previews.clear();this.mini.remove();this.world.remove();
+    this.dock.destroy();this.scene.worldMapOpen=false;this.previews.clear();this.mini.remove();this.world.remove();
   }
 }

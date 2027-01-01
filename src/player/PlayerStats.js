@@ -27,7 +27,7 @@ export const PROFESSIONS = {
     { hp: 140, strength: 10, dexterity: 4, intelligence: 8, mana: 60,
       attackSpeed: 0.95, dodge: 1, physicalDamage: 12, magicDamage: 4 },
     { hp: 22, strength: 2, intelligence: 2, mana: 2 }),
-  lucznik: makeProfession('lucznik', 'Łucznik', ['luk','kusza'],
+  lucznik: makeProfession('lucznik', 'Traper', ['luk','kusza'],
     'ranged', 'physical', { dexterity: 1 },
     { hp: 90, strength: 4, dexterity: 12, intelligence: 3, energy: 100,
       attackSpeed: 1.15, dodge: 5, physicalDamage: 14 },

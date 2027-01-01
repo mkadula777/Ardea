@@ -1,3 +1,4 @@
+import {roundedBox,resizeRoundedBox} from './WindowSkin.js';
 import Phaser from 'phaser';
 import { Theme, THEMES, LAYOUT } from './Theme.js';
 import { measureViewport } from './Viewport.js';
@@ -152,7 +153,7 @@ const GraphicsSettings = {
     const wysokosc = Math.round(height * skala);
     const gora = Math.round((height - wysokosc) / 2);
     if(this.tloPaneluPostaci){
-      this.tloPaneluPostaci.setSize(356,height-4);
+      resizeRoundedBox(this.tloPaneluPostaci,360,height);
       this.tloPaneluPostaci.y=height/2;
     }
     if(changed && this.menuNPC)this.zamknijMenuNPC();
@@ -213,7 +214,7 @@ const GraphicsSettings = {
       }).setOrigin(0.5), depth
     );
     const przycisk = (x, y, w, label, action) => {
-      const tlo = dodaj(this.add.rectangle(x, y, w, 36, 0x8c6948)
+      const tlo = dodaj(roundedBox(this,x,y,w,36,0x8c6948,1,5)
         .setStrokeStyle(1, 0xe6c58e)
         .setInteractive({ useHandCursor: true }), 16004);
       const labelText=tekst(x, y, label, 15, 16005);
@@ -231,8 +232,7 @@ const GraphicsSettings = {
       .setInteractive(), 16000);
     przeslona.on('pointerdown', (pointer, x, y, event) => event.stopPropagation());
 
-    dodaj(this.add.rectangle(640, 300, 526, 496, 0x79583c)
-      .setStrokeStyle(3, 0xc5a477), 16001);
+    dodaj(roundedBox(this,640,300,526,496,0x79583c,1,8).setStrokeStyle(2,0xc5a477),16001);
     tekst(640, 74, 'USTAWIENIA', 22);
     dodaj(this.add.rectangle(640, 96, 460, 2, 0xc5a477), 16002);
 
@@ -254,9 +254,9 @@ const GraphicsSettings = {
     const themeButtons=[];
     Object.entries(THEMES).forEach(([id,palette],i)=>{
       const x=480+(i%3)*160,y=313+Math.floor(i/3)*40;
-      const bg=dodaj(this.add.rectangle(x,y,150,32,Theme.id===id?0x987044:0x493628).setStrokeStyle(1,0xb9956c).setInteractive({useHandCursor:true}),16004);
+      const bg=dodaj(roundedBox(this,x,y,150,32,Theme.id===id?0x987044:0x493628,1,4).setStrokeStyle(1,0xb9956c).setInteractive({useHandCursor:true}),16004);
       // Próbka rzeczywistej barwy tej palety, niezależna od bieżącego motywu.
-      const sample=this.add.rectangle(x-59,y,16,16,parseInt(palette.button.slice(1),16)).setStrokeStyle(1,parseInt(palette.border.slice(1),16)).setDepth(16005).setScrollFactor(0);
+      const sample=roundedBox(this,x-59,y,16,16,parseInt(palette.button.slice(1),16),1,3).setStrokeStyle(1,parseInt(palette.border.slice(1),16)).setDepth(16005).setScrollFactor(0);
       this.elementyUstawien.push(sample);
       this.przeniesDoOkna(sample,'ustawienia',false);
       tekst(x+8,y,palette.name,13,16005);
@@ -275,10 +275,15 @@ const GraphicsSettings = {
     const lootToggle=przycisk(640,397,340,lootLabel(),()=>{
       this.lootPanel?.setAutoClose(!this.lootPanel.autoClose);lootToggle.setText(lootLabel());
     });
-    this.statusUstawien=tekst(640,426,'Zmiany zapisywane w tej przeglądarce.',12);
-    przycisk(555,462,150,'Domyślne',()=>this.zmienUstawieniaGrafiki(100,100));
-    przycisk(725,462,150,'Zamknij',()=>this.zamknijUstawieniaGrafiki());
-    przycisk(640, 508, 320, 'Pełny ekran / okno', () => {
+    const online=this.multiplayerMode&&this.onlineScene;
+    if(online){
+      const modes={all:'Od wszystkich',friends:'Tylko kamraci',none:'Zablokowane'};
+      this.partyPrivacyLabel=przycisk(640,435,340,'Zaproszenia: '+(modes[this.onlineScene.partyPanel.data.privacy]??modes.all),()=>this.onlineScene.partyPanel.cyclePrivacy());
+    }
+    this.statusUstawien=tekst(640,online?460:426,online?'Grafika: przeglądarka · zaproszenia: postać.':'Zmiany zapisywane w tej przeglądarce.',12);
+    przycisk(555,online?483:462,150,'Domyślne',()=>this.zmienUstawieniaGrafiki(100,100));
+    przycisk(725,online?483:462,150,'Zamknij',()=>this.zamknijUstawieniaGrafiki());
+    przycisk(640, online?522:508, 320, 'Pełny ekran / okno', () => {
       this.scale.toggleFullscreen();
     });
   },
@@ -288,7 +293,7 @@ const GraphicsSettings = {
     this.elementyUstawien = [];
     this.wartoscMapy = null;
     this.wartoscInterfejsu = null;
-    this.statusUstawien = null;
+    this.statusUstawien = null;this.partyPrivacyLabel=null;
     this.ustawieniaOtwarte = false;
     this.chatPanel?.ustawWidocznosc();
   },

@@ -1,3 +1,4 @@
+import {mapInfo} from '../src/world/MapCatalog.js';
 import {readFileSync} from 'node:fs';
 import {MAP_KEY} from '../src/multiplayer/Protocol.js';
 import {MAP_ASSETS,PLAYER_SPAWN,START_MAP_STATIC_OBSTACLES} from '../src/world/WorldEntities.js';
@@ -16,7 +17,7 @@ export class WorldMap{
     const {width,height,tilewidth,tileheight}=source??{};
     if(![width,height,tilewidth,tileheight].every(n=>Number.isSafeInteger(n)&&n>0)||width*tilewidth>4096||height*tileheight>4096)
       throw new Error('Nieobsługiwane wymiary mapy testowej.');
-    this.key=key;this.width=width*tilewidth;this.height=height*tileheight;
+    this.key=key;this.width=width*tilewidth;this.height=height*tileheight;this.info=mapInfo(key,source);
     this.portal=portalRect(source,key);
     if(this.width<40||this.height<56)throw new Error('Mapa jest za mała.');
     const layer=source.layers?.find(l=>l.type==='objectgroup'&&l.name==='kolizje');
