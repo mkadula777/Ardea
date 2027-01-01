@@ -182,7 +182,7 @@ export class WorldParty{
     const party=this.party(p.id);
     if(!party)return [p];
     return [p,...party.ids.filter(id=>id!==p.id).map(id=>this.world.players.get(id)).filter(q=>
-      q&&q.mapKey===m.mapKey&&!q.combat&&!q.lootDelivery?.pending.length&&q.character.resources.hp.current>0&&
+      q&&q.mapKey===m.mapKey&&!q.combat&&!this.world.recovery.active(q)&&!q.lootDelivery?.pending.length&&q.character.resources.hp.current>0&&
       Math.hypot(q.x-m.x,q.y-m.y)<=PARTY_RANGE)];
   }
   view(id){

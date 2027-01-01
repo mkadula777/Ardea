@@ -82,7 +82,7 @@ export default class CombatPanel {
     const railX=this.logX+this.logW-9;
     this.rect(railX,this.logTrackTop+this.logTrackH/2,4,this.logTrackH,0x443b32);
     this.thumb=this.rect(railX,this.logTrackTop,4,34,0xb69b77).setOrigin(.5,0);
-    this.heading=this.text(this.cx,compact?18:24,'WALKA',compact?17:23,'#f4d8a1',true).setOrigin(.5);
+    this.heading=this.text(this.cx,compact?18:24,fight?.pvp?'WALKA PvP':'WALKA',compact?17:23,'#f4d8a1',true).setOrigin(.5);
     const arenaH=arena.height,arenaY=arena.y+arenaH/2;
     this.rect(this.cx,arenaY,this.aw,arenaH,0x2d2925,0x967858,2);
     // Opcjonalne tło przypisane do mapy; bez tekstury zostaje neutralna arena.
@@ -620,30 +620,41 @@ export default class CombatPanel {
     this.refreshFighterTooltip();
     this.updateResourceBar(player.profession,player.resources);
     this.syncLog(fight);
-    const status=won?(fight.testGroup?'Zwycięstwo testowe!':'Zwycięstwo! +'+reward+' EXP'):
+    const status=fight.fallen?'Poległeś — powrót do osady':won?(fight.pvp?'Zwycięstwo w PvP!':fight.testGroup?'Zwycięstwo testowe!':'Zwycięstwo! +'+reward+' EXP'):
       lost?(fight.testGroup?'Porażka testowa':'Porażka — powrót do bazy'):
-      fight.auto?'Walka automatyczna…':
+      fight.auto?(fight.pvp?'Autowalka po nieaktywności…':'Walka automatyczna…'):
       fight.turn==='player'?(fight.isStunned('player')?'Ogłuszenie – tracisz ruch':'Twój ruch'):
       this.grouped?'Ruch: '+(fight.actor(fight.turn)?.nickname??fight.actor(fight.turn)?.name??'przeciwnika'):'Ruch przeciwnika';
     this.baseStatus=status;
     this.statusBG.setFillStyle(done?0x5d452b:fight.turn==='player'?0x567c3f:0x434b55);
-    this.labelButton(this.attack,done?'ZAKOŃCZ\nWALKĘ':!this.selectedSkill&&target&&!fight.canReach('player',target)?'PODEJDŹ':'ATAKUJ');
-    this.enableButton(this.attack,done?!this.scene.lootPanel?.blocking:(!selection&&combatAttackChoice(fight,this.selectedSkill).enabled));
+    const pending=this.scene.onlineScene?.hasPendingAttack(fight);
+    this.labelButton(this.attack,pending&&!done?'RUCH WYSŁANY':done?'ZAKOŃCZ\nWALKĘ':!this.selectedSkill&&target&&!fight.canReach('player',target)?'PODEJDŹ':'ATAKUJ');
+    this.enableButton(this.attack,done?!this.scene.lootPanel?.blocking:(!pending&&!selection&&combatAttackChoice(fight,this.selectedSkill).enabled));
     this.refreshSkillButtons(fight,done);
-    this.labelButton(this.auto,(this.auto.bg.width<115?'SZYBKA\nWALKA: ':'SZYBKA WALKA\n')+(fight.auto?'WŁ.':'WYŁ.'));
-    this.enableButton(this.auto,!done&&!selection&&fight.isAlive('player'),!done,fight.auto);
+    this.labelButton(this.auto,fight.pvp?'WRÓĆ DO\nRĘCZNEJ':(this.auto.bg.width<115?'SZYBKA\nWALKA: ':'SZYBKA WALKA\n')+(fight.auto?'WŁ.':'WYŁ.'));
+    this.enableButton(this.auto,!done&&!selection&&fight.isAlive('player')&&(!fight.pvp||fight.auto),!done&&(!fight.pvp||fight.auto),fight.auto);
     if(this.groupAuto)this.enableButton(this.groupAuto,!done,!done);
+    this.updateTurnClock(fight);
+  }
+  showPendingAttack(fight){
+    this.labelButton(this.attack,'RUCH WYSŁANY');
+    this.enableButton(this.attack,false);
     this.updateTurnClock(fight);
   }
   updateTurnClock(fight){
     if(!this.status)return;
-    const selection=this.scene.combatSelection,now=this.scene.time.now;
+    const selection=this.scene.combatSelection,now=this.scene.onlineScene?.combatNow()??this.scene.time.now;
     let label=this.baseStatus??'';
+    const down=Math.ceil((this.scene.onlineScene?.recovery?.unconsciousMs??0)/1000);
+    if(down>0&&(fight.fallen||fight.result==='loss'))label='Poległeś · wstajesz za '+down+' s';
     if(!fight.result&&fight.turn==='player'&&!fight.auto&&!fight.isStunned('player')){
-      if(selection){
+      if(this.scene.onlineScene?.hasPendingAttack(fight)){
+        label=this.scene.onlineScene.pendingAttack.accepted?'Ruch przyjęty…':'Wysyłanie ruchu…';
+      }else if(selection){
         label='Wybierz cele: '+selection.selected.length+'/'+selection.plan.required+' · '+secondsLeft(selection.deadline,now)+' s';
       }else if(this.scene.combatWindow){
-        label='Twój ruch'+(fight.provoker('player')?' · Prowokacja':'')+' · '+Math.min((fight.turnTimeMs??8000)/1000,secondsLeft(this.scene.combatWindow.deadline,now))+' s';
+        const remaining=Math.min((fight.turnTimeMs??8000)/1000,secondsLeft(this.scene.combatWindow.deadline,now));
+        label=fight.pvp&&remaining===0?'Oczekiwanie na serwer…':'Twój ruch'+(fight.provoker('player')?' · Prowokacja':'')+' · '+remaining+' s';
       }
     }
     if(this.status.text!==label){

@@ -7,10 +7,8 @@ import PlayerStats from '../src/player/PlayerStats.js';
 import MonsterData from '../src/monsters/MonsterData.js';
 import {itemDefinition} from '../src/items/ItemCatalog.js';
 import {LootDelivery,LootVote,rollLoot,LOOT_TIMEOUT_MS} from '../src/items/LootRules.js';
-import {portalArrival,playerTouchesPortal} from '../src/world/PortalGeometry.js';
 
 const STEP_MS=350;
-const recoveryDuration=p=>60000*(p.character.level<=10?1:p.character.level<=25?2:3);
 // Projekcja jest zależna od odbiorcy. Nigdy nie serializujemy całego
 // aktora przeciwnika. Obecnie online obsługuje pojedynki PvE; przy grupach
 // każdy odbiorca musi dostać własną projekcję według swojej drużyny i ID.
@@ -97,8 +95,8 @@ export class WorldCombat{
       this.loot(p,c,now);
     }else if(c.fight.result==='loss'){
       c.fight.system('Porażka — odrodzenie w bazie.');
-      c.recoveryUntil=now+recoveryDuration(p);
-      p.recoveryUntilEpoch=this.world.wallClock()+recoveryDuration(p);
+      this.world.recovery.begin(p,now);
+      c.fight.members.player.actor=structuredClone(p.character);
     }
     this.release(p,c);
   }
@@ -129,41 +127,15 @@ export class WorldCombat{
       case 'combatFinish':
         if(!f.result||!c.settled||p.lootDelivery?.pending.length)return false;
         PlayerStats.restoreCombatResources(p.character);
-        if(f.result==='loss'){
-          this.placeRecovery(p);
-          c.phase='recovery';
-          if(now>=c.recoveryUntil)this.completeRecovery(p);
-        }else {p.combat=null;p.lootDelivery=null;}
+        p.combat=null;p.lootDelivery=null;
         this.touch(p);return true;
       default:return false;
     }
   }
-  placeRecovery(p){
-    const key=this.world.maps.has('mapa002')?'mapa002':p.mapKey,map=this.world.maps.get(key);
-    const origin=key==='mapa002'?(portalArrival(map.portal,map.height,key)??map.spawn):map.spawn;
-    const dest=map.clear(origin.x,origin.y)&&!playerTouchesPortal(origin,map.portal)?origin:
-      map.nearest(origin,q=>!playerTouchesPortal(q,map.portal));
-    if(dest){this.world.stop(p);Object.assign(p,dest,{mapKey:key,direction:'down',positionVersion:p.positionVersion+1});}
-  }
-  completeRecovery(p){
-    PlayerStats.restoreResources(p.character);p.recoveryUntilEpoch=null;p.combat=null;
-  }
-  resumeRecovery(p,now){
-    const wallNow=this.world.wallClock();
-    const until=p.recoveryUntilEpoch??(wallNow+recoveryDuration(p));
-    p.recoveryUntilEpoch=until;this.placeRecovery(p);
-    if(until<=wallNow){this.completeRecovery(p);this.touch(p);return;}
-    p.combat={id:randomUUID(),phase:'recovery',recoveryUntil:now+(until-wallNow)};
-    this.touch(p);
-  }
   tick(p,now){
     const c=p.combat;if(!c)return;
-    if(c.phase==='recovery'){
-      if(now>=c.recoveryUntil){this.completeRecovery(p);this.touch(p);}
-      return;
-    }
     const f=c.fight;
-    if(f.result)return;
+    if(f.result){if(f.result==='loss'&&!this.world.recovery.unconscious(p,now)){p.combat=null;this.touch(p);}return;}
     if(f.auto){
       const started=performance.now();
       for(let i=0;i<128&&!f.result&&performance.now()-started<6;i++)if(!this.step(p,c,now,true))break;
@@ -183,12 +155,10 @@ export class WorldCombat{
   }
   packet(p,now){
     const c=p.combat;
+    if(c?.pvp)return this.world.pvpCombat.packet(p,now);
     if(c?.group)return this.world.groupCombat.packet(p,now);
     const packet={type:'combatState',version:p.combatVersion,character:p.character,state:null,lootView:p.lootDelivery?.view(now)??null};
     if(!c)return packet;
-    if(c.phase==='recovery'){
-      packet.state={id:c.id,phase:c.phase,remainingMs:Math.max(0,Math.round(c.recoveryUntil-now))};return packet;
-    }
     const f=c.fight,ids=f.tieOrder;
     packet.state={id:c.id,phase:c.phase,turnTimeMs:TURN_TIME_MS,turn:f.turn,turns:f.turns,auto:f.auto,result:f.result,
       reward:c.reward,loot:c.loot,readyInMs:Math.max(0,c.readyAt-now),deadlineInMs:Math.max(0,c.deadline-now),

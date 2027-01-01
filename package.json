@@ -11,7 +11,8 @@
     "server:mp": "node server/index.js",
     "test:multiplayer": "node --test tests/multiplayer.test.js",
     "test:loot": "node --test tests/loot.test.js",
-    "test:party": "node --test tests/party.test.js"
+    "test:party": "node --test tests/party.test.js",
+    "test:pvp": "node --test tests/pvp.test.js"
   },
   "dependencies": {
     "phaser": "^3.90.0",

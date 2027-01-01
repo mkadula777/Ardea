@@ -1,3 +1,6 @@
+import {WorldRecovery} from './WorldRecovery.js';
+import {worldDaylight,zoneState} from '../src/world/PvpZones.js';
+import {pvpConsentView,updatePvpConsent,allowsPvp} from '../src/world/PvpConsent.js';
 import {randomUUID} from 'node:crypto';
 import {createCharacterState} from '../src/game/CharacterState.js';
 import {DIRECTIONS, MAP_KEY, PLAYER_SPEED, INPUT_TIMEOUT_MS,TICK_MS} from '../src/multiplayer/Protocol.js';
@@ -6,6 +9,7 @@ import {WorldMonsters} from './WorldMonsters.js';
 import {WorldCombat} from './WorldCombat.js';
 import {WorldParty} from './WorldParty.js';
 import {WorldGroupCombat} from './WorldGroupCombat.js';
+import {WorldPvpCombat} from './WorldPvpCombat.js';
 import {parseProgression,applyProgression} from '../src/multiplayer/ProgressionProtocol.js';
 import PlayerStats from '../src/player/PlayerStats.js';
 import InventorySystem from '../src/items/InventorySystem.js';
@@ -16,10 +20,12 @@ export class WorldSession{
   constructor(mapOrMaps,options={}){
     this.maps=mapOrMaps instanceof Map?mapOrMaps:new Map([[MAP_KEY,mapOrMaps]]);
     this.map=this.maps.get(MAP_KEY);if(!this.map)throw new Error('Brak mapy startowej.');
-    this.players=new Map();this.offlinePlayers=new Map();this.groundDrops=new Map();this.nextNumber=1;this.sequence=0;this.now=0;this.wallClock=options.wallClock??Date.now;
+    this.players=new Map();this.offlinePlayers=new Map();this.groundDrops=new Map();this.nextNumber=1;this.sequence=0;this.now=0;this.wallClock=options.wallClock??Date.now;this.zoneClock=options.zoneClock??this.wallClock;
     this.monsters=new WorldMonsters(this.maps);
     this.combat=new WorldCombat(this,options);
     this.party=new WorldParty(this);this.groupCombat=new WorldGroupCombat(this,this.combat,options.random??Math.random);
+    this.pvpCombat=new WorldPvpCombat(this,this.combat,this.groupCombat.dirty,options.random??Math.random);
+    this.recovery=new WorldRecovery(this);
   }
   join(record=null,now=this.now){
     // Świat samodzielny w testach może utworzyć postać techniczną; serwer
@@ -50,19 +56,19 @@ export class WorldSession{
       route:[],targetMonster:null,positionVersion:0};
     this.players.set(id,p);
     this.combat.resumeLoot(p,this.now);
-    if(p.recoveryUntilEpoch!=null||!PlayerStats.isAlive(character))this.combat.resumeRecovery(p,this.now);
+    if(p.recoveryUntilEpoch!=null||!PlayerStats.isAlive(character))this.recovery.resume(p,this.now);
     return p;
   }
   leave(id){
     const p=this.players.get(id);if(!p)return;
-    const retained=Boolean(p.combat?.group);
-    if(retained){this.offlinePlayers.set(id,p);this.groupCombat.disconnect(p);}
+    const retained=Boolean(p.combat?.group||p.combat?.pvp);
+    if(retained){this.offlinePlayers.set(id,p);if(p.combat.pvp)this.pvpCombat.disconnect(p);else this.groupCombat.disconnect(p);}
     else this.combat.disconnect(p);
     this.players.delete(id);this.party.disconnect(id,retained);
   }
   stop(p){p.input=null;p.route=[];p.targetMonster=null;p.moving=false;}
   canStartMonster(p,m){
-    if(!m?.active||m.engagedBy||m.mapKey!==p.mapKey||p.combat||p.lootDelivery?.pending.length||!PlayerStats.isAlive(p.character))return false;
+    if(!m?.active||m.engagedBy||m.mapKey!==p.mapKey||p.combat||this.recovery.active(p)||p.lootDelivery?.pending.length||!PlayerStats.isAlive(p.character))return false;
     const map=this.maps.get(p.mapKey);
     return Math.hypot(p.x-m.x,p.y-m.y)<=76&&
       map.clearSight({x:p.x,y:p.y+16},{x:m.x,y:m.y+15});
@@ -82,16 +88,39 @@ export class WorldSession{
     if(quick)this.combat.command(p,{type:'combatAuto',fightId:p.combat.id,enabled:true},now);
     return true;
   }
+  // Reguły stref są sprawdzane przy inicjacji, nie przerywają trwającego PvP.
+  mapZone(mapKey){
+    const epoch=this.zoneClock(),second=Math.floor(epoch/1000);
+    if(this.cachedDaylightSecond!==second){this.cachedDaylightSecond=second;this.cachedDaylight=worldDaylight(epoch);}
+    return {mapKey,...zoneState(this.maps.get(mapKey)?.info.pvpZone,epoch,this.cachedDaylight)};
+  }
+  allowsPvpByZone(a,b){
+    if(!a||!b||a.id===b.id||a.mapKey!==b.mapKey||!this.maps.has(a.mapKey))return false;
+    return allowsPvp(this.mapZone(a.mapKey).mode,a.character,b.character,this.wallClock());
+  }
+  pvpConsentAction(id,enabled){
+    const p=this.players.get(id),epoch=this.wallClock();
+    if(!p||typeof enabled!=='boolean')return {ok:false,changed:false,message:'Nieprawidłowa zmiana zgody PvP.'};
+    if(p.combat||p.lootDelivery?.pending.length||!PlayerStats.isAlive(p.character))return {ok:false,changed:false,consent:pvpConsentView(p.character,epoch),message:'Zgodę PvP możesz zmienić tylko poza walką.'};
+    const changed=updatePvpConsent(p.character,enabled,epoch),consent=pvpConsentView(p.character,epoch);
+    const message=consent.pending?'Wyłączenie zgody PvP za '+Math.ceil(consent.remainingMs/1000)+' s.':consent.enabled?'Zgoda PvP włączona.':'Zgoda PvP wyłączona.';
+    return {ok:true,changed,consent,message};
+  }
+  // Poległy członek PvE zachowuje uprawnienia do wyniku i łupu, ale
+  // po przebudzeniu może chodzić po osadzie, gdy jego grupa nadal walczy.
+  waitingForGroup(p){const g=p.combat?.group;return Boolean(g?.fallen?.has(p.id)&&!g.settled&&!this.recovery.unconscious(p));}
   command(id,cmd,now){
     const p=this.players.get(id);if(!p||!cmd)return false;
     this.now=Math.max(this.now,now);
     now=this.now;
+    if(cmd.type==='pvpConsent')return this.pvpConsentAction(id,cmd.enabled).ok;
     if(['partyInvite','partyRespond','partyKick','partyLeave','partyInviteNearby','partyPrivacy','friendAdd','friendAddByNick','friendRespond','friendRemove','enemyAdd','enemyAddByNick','enemyRemove'].includes(cmd.type))return this.party.command(p,cmd,now);
     if(['combatAttack','combatAuto','combatFinish','combatTarget','combatGroupAuto','lootVote','lootConfirm'].includes(cmd.type)){
+      if(p.combat?.pvp)return this.pvpCombat.command(p,cmd,now);
       if(p.combat?.group)return this.groupCombat.command(p,cmd,now);
       return this.combat.command(p,cmd,now);
     }
-    if(p.combat||p.lootDelivery?.pending.length){if(cmd.type==='stop'){this.stop(p);return true;}return false;}
+    if(this.recovery.unconscious(p)||(p.combat&&!this.waitingForGroup(p))||p.lootDelivery?.pending.length){if(cmd.type==='stop'){this.stop(p);return true;}return false;}
     if(!PlayerStats.isAlive(p.character))return false;
     const map=this.maps.get(p.mapKey);
     switch(cmd.type){
@@ -102,6 +131,7 @@ export class WorldSession{
         if(!Number.isFinite(cmd.x)||!Number.isFinite(cmd.y))return false;
         this.stop(p);
         const door=map.portal;
+        if(this.recovery.active(p)&&door&&cmd.x>=door.x&&cmd.x<=door.x+door.width&&cmd.y>=door.y&&cmd.y<=door.y+door.height)return false;
         if(door&&this.maps.has(connectedMap(p.mapKey))&&cmd.x>=door.x&&cmd.x<=door.x+door.width&&cmd.y>=door.y&&cmd.y<=door.y+door.height){
           const north=p.mapKey!=='mapa001';
           p.route=map.route(p,{x:door.x+40,y:north?24:map.height-32});
@@ -114,9 +144,11 @@ export class WorldSession{
         }else p.route=map.route(p,cmd);
         return true;
       case 'stop':this.stop(p);return true;
+      case 'engagePlayer':return this.pvpCombat.start(p,this.players.get(cmd.targetId),now);
       case 'engageMonster':{
+        if(this.recovery.active(p)||p.combat)return false;
         const m=this.monsters.get(cmd.id);
-        if(!m?.active||m.engagedBy||m.mapKey!==p.mapKey||p.combat||p.lootDelivery?.pending.length||!PlayerStats.isAlive(p.character))return false;
+        if(!m?.active||m.engagedBy||m.mapKey!==p.mapKey||p.combat||this.recovery.active(p)||p.lootDelivery?.pending.length||!PlayerStats.isAlive(p.character))return false;
         if(this.tryStartCombat(p,m,now,cmd.mode==='quick'))return true;
         if(cmd.mode!==undefined)return false; // Jawne LPM/PPM wymagają sąsiedztwa.
         this.stop(p);p.route=map.route(p,m);
@@ -131,7 +163,7 @@ export class WorldSession{
     const fail=(message,stale=false)=>({ok:false,message,stale});
     if(!p||!cmd)return fail('Nieprawidłowa operacja rozwoju.');
     if(cmd.version!==p.combatVersion)return fail('Postać się zmieniła. Spróbuj ponownie.',true);
-    if(p.combat||p.lootDelivery?.pending.length||!PlayerStats.isAlive(p.character))return fail('Rozwijaj postać poza walką.');
+    if(this.recovery.unconscious(p)||(p.combat&&!this.waitingForGroup(p))||p.lootDelivery?.pending.length||!PlayerStats.isAlive(p.character))return fail('Rozwijaj postać poza walką.');
     if(!applyProgression(p.character,cmd))return fail('Nie można wykonać tej operacji.');
     this.stop(p);this.combat.touch(p);return {ok:true,message:'Zapisano rozwój postaci.'};
   }
@@ -158,7 +190,7 @@ export class WorldSession{
     if(cmd.version!==p.combatVersion)return fail('Ekwipunek się zmienił. Spróbuj ponownie.',true);
     const resolving=Boolean(p.lootDelivery?.pending.length);
     const freeing=['destroy','drop','move','moveToPage'].includes(cmd.action);
-    if((p.combat||resolving)&&!(resolving&&freeing)||(!PlayerStats.isAlive(p.character)&&!(resolving&&freeing)))
+    if(this.recovery.unconscious(p)&&!(resolving&&freeing)||((p.combat&&!this.waitingForGroup(p))||resolving)&&!(resolving&&freeing)||(!PlayerStats.isAlive(p.character)&&!(resolving&&freeing)))
       return fail('Przedmioty można zmieniać poza walką lub zwolnić miejsce na oczekujący łup.');
     this.stop(p);
     const inv=p.inventory;let result;
@@ -195,6 +227,7 @@ export class WorldSession{
     return result;
   }
   transition(p,map){
+    if(this.recovery.blockPortal(p,map))return false;
     const key=connectedMap(p.mapKey),next=this.maps.get(key);
     if(!next||!playerTouchesPortal(p,map.portal))return false;
     const arrival=portalArrival(next.portal,next.height,key);if(!arrival)return false;
@@ -208,7 +241,9 @@ export class WorldSession{
     this.now=Math.max(this.now,now);now=this.now;
     // Respawn nie zależy od liczby graczy ani obecności na mapie.
     const changed=this.monsters.tick(now);
-    this.party.prune(now);this.groupCombat.tick(now);
+    this.party.prune(now);
+    for(const p of this.players.values())this.recovery.tick(p,now);
+    this.groupCombat.tick(now);this.pvpCombat.tick(now);
     for(const [id,entry] of this.groundDrops)if(now>=entry.expiresAt)this.groundDrops.delete(id);
     for(const p of this.players.values()){
       const map=this.maps.get(p.mapKey);
@@ -219,7 +254,8 @@ export class WorldSession{
       }
       if(p.lootDelivery?.pending.length&&now>=p.lootDelivery.deadline)this.combat.processLoot(p,now);
       if(p.lootDelivery?.pending.length){this.stop(p);continue;}
-      if(p.combat){if(!p.combat.group)this.combat.tick(p,now);this.stop(p);continue;}
+      if(p.combat&&!p.combat.group&&!p.combat.pvp)this.combat.tick(p,now);
+      if(this.recovery.unconscious(p)||(p.combat&&!this.waitingForGroup(p))){this.stop(p);continue;}
       let dx=0,dy=0,limit=PLAYER_SPEED*TICK_MS/1000;
       if(p.input&&now-p.inputAt>=INPUT_TIMEOUT_MS)p.input=null;
       if(p.targetMonster){
@@ -255,9 +291,9 @@ export class WorldSession{
   }
   snapshot(id=null){
     const self=id?this.players.get(id):null,mapKey=self?.mapKey;
-    return {type:'snapshot',seq:this.sequence,onlineCount:this.players.size,...(self?{partyState:this.party.view(id)}:{}),
+    return {type:'snapshot',seq:this.sequence,onlineCount:this.players.size,...(self?{partyState:this.party.view(id),mapZone:this.mapZone(self.mapKey),pvpConsent:pvpConsentView(self.character,this.wallClock()),recovery:this.recovery.view(self)}:{}),
       players:[...this.players.values()].filter(p=>!mapKey||p.mapKey===mapKey)
-        .map(({id,nickname,mapKey,x,y,direction,moving,positionVersion})=>({id,nickname,mapKey,x,y,direction,moving,positionVersion})),
+        .map(p=>{const {id,nickname,mapKey,x,y,direction,moving,positionVersion}=p;return {id,nickname,mapKey,x,y,direction,moving,positionVersion,busy:Boolean(p.combat||this.recovery.active(p)||p.lootDelivery?.pending.length),unconscious:this.recovery.unconscious(p)};}),
       monsters:this.monsters.snapshot(mapKey,this.now),
       groundDrops:[...this.groundDrops.values()].filter(e=>!mapKey||e.mapKey===mapKey).map(({expiresAt,...e})=>e)};
   }

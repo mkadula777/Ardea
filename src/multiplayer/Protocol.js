@@ -2,7 +2,7 @@
 import {parseInventoryCommand} from './InventoryProtocol.js';
 import {parseProgression} from './ProgressionProtocol.js';
 import {normalizeNickname} from './AuthProtocol.js';
-export const PROTOCOL_VERSION=11;
+export const PROTOCOL_VERSION=15;
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const actorId=v=>typeof v==='string'&&/^(player|monster)(:[2-6])?$/.test(v);
 export const CHAT_HISTORY_MS=10*60*1000;
@@ -37,6 +37,7 @@ export function parseCommand(raw){
       const nickname=normalizeNickname(x.nickname);return nickname?{type:x.type,nickname}:null;
     }
     case 'partyInviteNearby':return {type:x.type};
+    case 'pvpConsent':return typeof x.enabled==='boolean'?{type:x.type,enabled:x.enabled}:null;
     case 'partyPrivacy':return ['all','friends','none'].includes(x.mode)?{type:x.type,mode:x.mode}:null;
     case 'partyLeave':return {type:x.type};
     case 'friendRespond':
@@ -45,6 +46,7 @@ export function parseCommand(raw){
     case 'combatGroupAuto':return uuid(x.fightId)?{type:x.type,fightId:x.fightId}:null;
     case 'lootVote':return uuid(x.fightId)&&Number.isInteger(x.round)&&x.round>=0&&x.round<6&&Number.isSafeInteger(x.index)&&x.index>=0&&x.index<256&&typeof x.wants==='boolean'?{type:x.type,fightId:x.fightId,round:x.round,index:x.index,wants:x.wants}:null;
     case 'lootConfirm':return uuid(x.fightId)&&Number.isInteger(x.round)&&x.round>=0&&x.round<6?{type:x.type,fightId:x.fightId,round:x.round}:null;
+    case 'engagePlayer':return uuid(x.targetId)?{type:'engagePlayer',targetId:x.targetId}:null;
     case 'engageMonster':return typeof x.id==='string'&&x.id.length>0&&x.id.length<=100&&(x.mode===undefined||['manual','quick'].includes(x.mode))?{type:'engageMonster',id:x.id,...(x.mode===undefined?{}:{mode:x.mode})}:null;
     case 'combatAttack':{
       if(typeof x.fightId!=='string'||x.fightId.length!==36||!Number.isSafeInteger(x.turn)||x.turn<0||

@@ -1,13 +1,14 @@
+import {normalizePvpZone} from './PvpZones.js';
 // Pozycje są wyrażone w kafelkach świata, a nie w pikselach ekranu.
 // Każda nowa lokacja dostaje tu niezależny identyfikator, współrzędne,
 // połączenia i przypisania tilesetów. Rzeczywista wielkość pochodzi z Tiled.
 export const MAP_CATALOG = Object.freeze({
   mapa001: {
-    name:'Mapa 001', safe:true, x:0, y:0, width:40, height:40,
+    name:'Mapa 001', safe:true,pvpZone:'safe', x:0, y:0, width:40, height:40,
     tilesets:[['rpg marker las','tiles_las'],['choinki trawa','tiles_choinki']]
   },
   mapa002: {
-    name:'Mapa 002', safe:false, x:5, y:44, width:30, height:40,
+    name:'Mapa 002', safe:false,pvpZone:'disputed', x:5, y:44, width:30, height:40,
     tilesets:[['choinki trawa','tiles_choinki'],['miasto','tiles_miasto']]
   }
 });
@@ -32,11 +33,14 @@ export function mapInfo(key,source){
   const def=MAP_CATALOG[key]||{};
   const customName=getProperty(source,['nazwaMapy','mapName','nazwa']);
   const customSafe=getProperty(source,['bezpieczna','safeZone']);
-  const safe=customSafe===true||customSafe==='true'?true
-    :customSafe===false||customSafe==='false'?false:def.safe===true;
+  // Jawna właściwość Tiled pvpZone wygrywa; dawne safeZone nadal działa.
+  const explicit=normalizePvpZone(getProperty(source,['pvpZone','strefaPvP']));
+  const legacySafe=customSafe===true||customSafe==='true',legacyUnsafe=customSafe===false||customSafe==='false';
+  const pvpZone=explicit??(legacySafe?'safe':legacyUnsafe?(def.pvpZone==='disputed'?'disputed':'open'):def.pvpZone??'safe');
+  const safe=pvpZone==='safe';
   return {
     key, name:typeof customName==='string'&&customName.trim()?customName.trim():def.name||key,
-    safe,
+    safe,pvpZone,
     x:def.x??0,y:def.y??0,
     width:source?.width>0?source.width:def.width??40,
     height:source?.height>0?source.height:def.height??40,

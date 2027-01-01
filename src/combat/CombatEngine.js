@@ -1,3 +1,4 @@
+import {pvpLevelBonus} from '../world/PvpRules.js';
 import {publicHPPercent} from './CombatVisibility.js';
 import PlayerStats, { PROFESSIONS } from '../player/PlayerStats.js';
 import { activeRanks, skillInfo, SKILL_DEFS } from '../skills/SkillSystem.js';
@@ -32,7 +33,7 @@ const initialSpeed=stats=>Number.isFinite(stats.attackSpeed)?Math.max(.1,stats.a
 const unitId=(team,index)=>index===0?team:team+':'+(index+1);
 
 export class GroupFight{
-  constructor(playerTeam,monsterTeam,random=Math.random,{log=true,experimentalEight=false}={}){
+  constructor(playerTeam,monsterTeam,random=Math.random,{log=true,experimentalEight=false,pvp=false}={}){
     const teamLimit=experimentalEight?TECH_MAX_TEAM_SIZE:MAX_TEAM_SIZE;
     this.lineCapacity=teamLimit/2;
     const teams=[playerTeam,monsterTeam];
@@ -48,7 +49,7 @@ export class GroupFight{
     if(teams.some(t=>!t.some(a=>a.resources.hp.current>0)))
       throw new Error('Każda drużyna musi mieć co najmniej jednego żywego uczestnika.');
     this.random=random;this.clock=0;this.turns=0;this.result=null;
-    this.auto=false;this.recordLog=log;
+    this.auto=false;this.recordLog=log;this.pvp=pvp;
     this.log=log?[{type:'system',text:'Rozpoczęto walkę.'}]:[];
     this.members={};this.teams={player:[],monster:[]};
     this.effects={};this.poison={};this.usedRecovery={};this.skillUses={};
@@ -326,9 +327,10 @@ export class GroupFight{
     const raw=baseDamage+bonus;
     const criticalChance=(a[type+'CriticalChance']??a.criticalChance??0)-
       (this.effects[side].critDown?.value??0)+(skill?.effect==='critical'?skill.critBonus:0);
-    const crit=this.random()*100<chance(criticalChance,50);
+    const levelBonus=this.pvp?pvpLevelBonus(this.actor(side).level,this.actor(target).level):{chance:0,multiplier:0};
+    const crit=this.random()*100<chance(chance(criticalChance,50)+levelBonus.chance);
     const multiplier=Math.max(1,(a[type+'CriticalMultiplier']??a.criticalMultiplier??1.5)+
-      (skill?.effect==='critical'?skill.critPower:0));
+      (skill?.effect==='critical'?skill.critPower:0)+levelBonus.multiplier);
     const defense=type==='magic'?d.magicResistance:(d.armor||0)*(1-(this.effects[target].armorDown?.value??0));
     const total=raw*(crit?multiplier:1),afterArmor=total*(1-armorReduction(defense,this.actor(side).level));
     return {type,baseDamage,skillBonus:bonus,raw,crit,multiplier,total,afterArmor};

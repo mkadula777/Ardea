@@ -1,4 +1,5 @@
 export const TURN_TIME_MS=8000;
+export const PVP_TURN_TIME_MS=10000;
 export const TARGET_TIME_MS=5000;
 export function turnWindow(start){
   return {start,deadline:start+TURN_TIME_MS};

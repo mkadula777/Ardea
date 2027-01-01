@@ -33,14 +33,14 @@ export class WorldGroupCombat{
     const party=this.world.party.party(p.id),id=randomUUID(),actorIds=new Map(allies.map((q,i)=>[q.id,actorKey('player',i)]));
     const leader=allies.find(q=>q.id===party?.leader)??p;
     const g={id,fight:f,allies:[...allies],enemies:[...enemies],actorIds,leader:leader.id,readyAt:now,deadline:now+TURN_TIME_MS,
-      levels:new Map(allies.map(q=>[q.id,q.character.level])),auto:new Set(),missed:new Map(),settled:false,resolved:false,votes:[],notWon:new Map(),rewards:new Map()};
+      levels:new Map(allies.map(q=>[q.id,q.character.level])),auto:new Set(),missed:new Map(),settled:false,resolved:false,fallen:new Set(),votes:[],notWon:new Map(),rewards:new Map()};
     this.groups.set(id,g);
     for(const enemy of enemies)enemy.engagedBy=id;
     for(const q of allies){this.world.stop(q);q.lootDelivery=null;q.combat={id,phase:'fight',group:g,fight:f,loot:[],reward:0};}
     this.touch(g);return true;
   }
   touch(g){
-    for(const p of g.allies)if(p.combat?.group===g){this.solo.touch(p);this.dirty.set(p.id,p);}
+    for(const p of g.allies)if(p.combat?.group===g&&(!g.fallen.has(p.id)||g.settled)){this.solo.touch(p);this.dirty.set(p.id,p);}
   }
   updateMonsters(g){
     g.enemies.forEach((m,i)=>{if(m.engagedBy===g.id)m.hp=g.fight.actor(actorKey('monster',i)).resources.hp.current;});
@@ -50,11 +50,20 @@ export class WorldGroupCombat{
     if(f.result||!side)return false;
     if(!(automatic?f.autoAttack(side):f.attack(side,skillId,targets)))return false;
     this.updateMonsters(g);g.readyAt=now+STEP_MS;g.deadline=g.readyAt+TURN_TIME_MS;
-    this.settle(g,now);this.touch(g);return true;
+    this.markFallen(g,now);this.settle(g,now);this.touch(g);return true;
+  }
+  markFallen(g,now){
+    for(const p of g.allies){
+      const id=ownId(g,p);
+      if(g.fallen.has(p.id)||g.fight.isAlive(id))continue;
+      g.fallen.add(p.id);g.auto.delete(id);
+      this.world.recovery.begin(p,now);
+      g.fight.members[id].actor=structuredClone(p.character);
+    }
   }
   settle(g,now){
     const f=g.fight;if(!f.result||g.settled)return;
-    g.settled=true;g.auto.clear();
+    this.markFallen(g,now);g.settled=true;g.auto.clear();
     if(f.result==='win'){
       const total=g.enemies.reduce((sum,m,i)=>sum+(f.actor(actorKey('monster',i)).experience??0),0);
       const xp=groupExperience([...g.levels.values()],total);
@@ -71,11 +80,7 @@ export class WorldGroupCombat{
       }
     }else f.system('Porażka — odrodzenie w bazie.');
     for(const m of g.enemies)if(m.engagedBy===g.id){m.engagedBy=null;if(m.active)m.hp=m.maxHp;}
-    for(const q of g.allies)if(!PlayerStats.isAlive(q.character)){
-      const duration=60000*(q.character.level<=10?1:q.character.level<=25?2:3);
-      q.combat.recoveryUntil=now+duration;q.recoveryUntilEpoch=this.world.wallClock()+duration;
-    }
-    for(const q of g.allies)f.members[ownId(g,q)].actor=structuredClone(q.character);
+    for(const q of g.allies)if(!g.fallen.has(q.id))f.members[ownId(g,q)].actor=structuredClone(q.character);
     this.resolve(g,now);
   }
   // Kilka potworów może mieć osobne pule i uprawnionych. Wspólny widok
@@ -102,11 +107,7 @@ export class WorldGroupCombat{
   }
   finish(p,g,now){
     if(!g.settled||!g.resolved||p.lootDelivery?.pending.length)return false;
-    const c=p.combat;PlayerStats.restoreCombatResources(p.character);
-    if(!PlayerStats.isAlive(p.character)){
-      this.solo.placeRecovery(p);p.combat={id:g.id,phase:'recovery',recoveryUntil:c.recoveryUntil};
-      if(now>=c.recoveryUntil)this.solo.completeRecovery(p);
-    }else{p.combat=null;p.lootDelivery=null;}
+    PlayerStats.restoreCombatResources(p.character);p.combat=null;p.lootDelivery=null;
     this.solo.touch(p);this.dirty.set(p.id,p);return true;
   }
   command(p,cmd,now){
@@ -171,6 +172,7 @@ export class WorldGroupCombat{
       }
       if(g.settled){
         this.resolve(g,now);
+        for(const p of g.allies)if(g.fallen.has(p.id)&&p.combat?.group===g&&g.resolved&&!g.votes.length&&!this.world.recovery.unconscious(p,now)&&!p.lootDelivery?.pending.length&&!this.world.offlinePlayers.has(p.id))this.finish(p,g,now);
         for(const p of g.allies)if(this.world.offlinePlayers.has(p.id)&&p.combat?.group===g&&g.resolved){
           // Rozłączenie nie anuluje walki ani łupu. Dane kolejki pozostają
           // w zapisie postaci, a czas upływa nawet bez połączenia.
@@ -188,6 +190,7 @@ export class WorldGroupCombat{
   }
   packet(p,now){
     const c=p.combat,g=c.group,f=g.fight,self=ownId(g,p),t=id=>translate(id,self);
+    if(g.fallen.has(p.id)&&!g.settled)return {type:'combatState',version:p.combatVersion,character:p.character,state:null,lootView:null};
     const mapped=fn=>Object.fromEntries(f.tieOrder.map(id=>[t(id),fn(id)]));
     const plan=x=>x&&({...x,candidates:x.candidates.map(t),forced:x.forced.map(t)});
     const view={

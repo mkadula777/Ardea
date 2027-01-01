@@ -7,11 +7,12 @@ import {WorldSession} from './WorldSession.js';
 import {ChatHistory} from './ChatHistory.js';
 import {AccountStore,DEFAULT_DB_PATH} from './AccountStore.js';
 import {parseAuth} from '../src/multiplayer/AuthProtocol.js';
+import {pvpConsentView} from '../src/world/PvpConsent.js';
 import {PROTOCOL_VERSION,SOCKET_PATH,TICK_MS,parseCommand} from '../src/multiplayer/Protocol.js';
 
 export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.now,
-  random=Math.random,dbPath=DEFAULT_DB_PATH,wallClock=Date.now}={}){
-  const world=new WorldSession(maps??map??loadWorldMaps(),{random,wallClock});
+  random=Math.random,dbPath=DEFAULT_DB_PATH,wallClock=Date.now,zoneClock=wallClock}={}){
+  const world=new WorldSession(maps??map??loadWorldMaps(),{random,wallClock,zoneClock});
   const accounts=new AccountStore(dbPath);world.contactStore=accounts;
   const history=new ChatHistory({clock:chatClock});
   const server=http.createServer((req,res)=>{
@@ -114,6 +115,22 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
         if(saved)send(ws,{type:'loggedOut'});
         ws.close(saved?1000:1011,saved?'Wylogowano':'Błąd zapisu');return;
       }
+      if(cmd.type==='pvpConsent'){
+        // Potwierdzenie dopiero po zapisie; nie modyfikujemy rewizji ekwipunku.
+        // Zachowujemy znacznik wyłączenia nawet po relogu/restartach.
+        if(now-(c.lastPvpConsent??-Infinity)<250){
+          send(ws,{type:'pvpConsentResult',ok:false,consent:pvpConsentView(p.character,world.wallClock()),message:'Odczekaj chwilę przed kolejną zmianą.'});return;
+        }
+        c.lastPvpConsent=now;
+        const before=p.character.pvpConsent,existed=Object.hasOwn(p.character,'pvpConsent');
+        const result=world.pvpConsentAction(p.id,cmd.enabled);
+        if(result.changed&&!persist(p,ws)){
+          if(existed)p.character.pvpConsent=before;else delete p.character.pvpConsent;
+          return;
+        }
+        send(ws,{type:'pvpConsentResult',ok:result.ok,consent:result.consent,message:result.message});
+        return;
+      }
       if(cmd.type==='progression'){
         const checkpoint=world.inventoryCheckpoint(p);
         const result=world.progressionAction(p.id,cmd);
@@ -170,6 +187,7 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
       }
       const contact=cmd.type.startsWith('friend')||cmd.type.startsWith('enemy');
       const pending=cmd.type==='friendRespond'?world.party.friendInvites.get(p.id):null;
+      const pvpAttack=cmd.type==='combatAttack'&&Boolean(p.combat?.pvp);
       const accepted=world.command(p.id,cmd,now);
       if(contact){
         const messages={friendAdd:'Wysłano zaproszenie do kamratów.',friendAddByNick:'Wysłano zaproszenie do kamratów.',friendRespond:cmd.accept?'Dodano kamrata.':'Odrzucono zaproszenie.',friendRemove:'Usunięto kamrata.',enemyAdd:'Dodano wroga.',enemyAddByNick:'Dodano wroga.',enemyRemove:'Usunięto wroga.'};
@@ -178,12 +196,15 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
         if(accepted&&pending&&cmd.type==='friendRespond'&&pending.token===cmd.token)for(const [socket,client] of clients)if(client.id===pending.from)
           send(socket,{type:'contactResult',ok:true,message:p.nickname+(cmd.accept?' przyjął zaproszenie do kamratów.':' odrzucił zaproszenie do kamratów.')});
       }
+      if(!accepted&&cmd.type==='engagePlayer')send(ws,{type:'chat',nickname:'System',channel:'System',body:world.pvpCombat.rejection(p,world.players.get(cmd.targetId))??'Nie można teraz rozpocząć PvP.'});
       if(!accepted&&(cmd.type==='engageMonster'||cmd.type.startsWith('party')))send(ws,{type:'chat',nickname:'System',channel:'System',
         body:cmd.type==='engageMonster'?'Podejdź do potwora lub wybierz dostępnego przeciwnika.':cmd.type==='partyInviteNearby'?'Brak pobliskich graczy, których można teraz zaprosić.':'Nie można wykonać operacji drużyny lub kontaktów.'});
       if(!flushGroups())return;
       if(p.combatVersion!==c.savedVersion||p.mapKey!==c.savedMap){
-        if(persist(p,ws)){c.savedVersion=p.combatVersion;c.savedMap=p.mapKey;}
+        if(!persist(p,ws))return;
+        c.savedVersion=p.combatVersion;c.savedMap=p.mapKey;
       }
+      if(pvpAttack)send(ws,{type:'combatActionResult',fightId:cmd.fightId,turn:cmd.turn,ok:accepted});
     });
     ws.on('close',()=>{clients.delete(ws);detach(c);});
   });
@@ -197,7 +218,12 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
         if(!persist(p,ws))continue;
         c.savedVersion=p.combatVersion;c.savedMap=p.mapKey;
       }
-      send(ws,world.snapshot(c.id));
+      // Arena nie wymaga 20 aktualizacji mapy/s. Przy zmianie stanu
+      // walki zawsze wysyłamy migawkę od razu (np. teleport poległego).
+      const combatChanged=c.combatVersion!==p.combatVersion;
+      if(!p.combat?.pvp||combatChanged||world.now>=(c.nextArenaSnapshotAt??0)){
+        if(send(ws,world.snapshot(c.id)))c.nextArenaSnapshotAt=world.now+200;
+      }
       if(c.combatVersion!==p.combatVersion&&send(ws,world.combat.packet(p,world.now)))c.combatVersion=p.combatVersion;
       const partyId=world.party.party(p.id)?.id??null;
       if((c.chatMap!==p.mapKey||c.partyId!==partyId)&&ws.readyState===WebSocket.OPEN&&ws.bufferedAmount<64*1024){
@@ -228,7 +254,18 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   try{
-    const app=startMultiplayer();
+    // Opcjonalny zegar do lokalnego testu zmierzchu. Dotyczy wyłącznie
+    // stref map, nie respawnu, zgód, odpoczynku ani zapisów postaci.
+    const testTime=process.env.ARDEA_TEST_ZONE_TIME;
+    let zoneClock;
+    if(testTime){
+      const epoch=Date.parse(testTime);
+      if(!Number.isFinite(epoch)||!/(Z|[+-]\d{2}:\d{2})$/i.test(testTime))throw new Error('ARDEA_TEST_ZONE_TIME wymaga daty ISO z przesunięciem strefy, np. 2027-01-01T16:58:50+01:00.');
+      const start=performance.now();
+      zoneClock=()=>epoch+Math.floor(performance.now()-start);
+      console.warn('[TEST] Zegar stref startuje od '+testTime+'; płynie w czasie rzeczywistym.');
+    }
+    const app=startMultiplayer(zoneClock?{zoneClock}:{});
     app.server.on('listening',()=>console.log('Ardea Multiplayer – ws://127.0.0.1:8081/ardea-ws (tylko lokalnie) · SQLite gotowa'));
     app.server.on('error',e=>{console.error('Nie można uruchomić serwera:',e.message);app.close().finally(()=>process.exit(1));});
     for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>app.close().then(()=>process.exit(0)));

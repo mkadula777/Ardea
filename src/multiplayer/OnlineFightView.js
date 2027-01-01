@@ -3,9 +3,9 @@ import {percentAsHP, publicHPPercent} from '../combat/CombatVisibility.js';
 // obrażeń i nie przyznaje EXP. Każdy stan pochodzi z serwera.
 export default class OnlineFightView{
   constructor(state){
-    const {id,turn,turns,auto,result,group,canGroupAuto,turnTimeMs,actors,formations,modes,approaches,usedRecovery,stunned,
+    const {id,turn,turns,auto,result,group,pvp,fallen,canGroupAuto,turnTimeMs,actors,formations,modes,approaches,usedRecovery,stunned,
       playerTarget,playerProvoker,playerCanReach,playerReachableTargets,playerSkillPlans,skills,skillReasons,log}=state;
-    Object.assign(this,{id,turn,turns,auto,result,group,canGroupAuto,turnTimeMs,actors,formations,modes,approaches,usedRecovery,
+    Object.assign(this,{id,turn,turns,auto,result,group,pvp,fallen,canGroupAuto,turnTimeMs,actors,formations,modes,approaches,usedRecovery,
       stunned,playerTarget,playerProvoker,playerCanReach,playerReachableTargets,playerSkillPlans,skills,skillReasons,log});
     this.teams={player:formations.player.map(f=>f.id),monster:formations.monster.map(f=>f.id)};
   }

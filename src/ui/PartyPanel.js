@@ -141,6 +141,11 @@ export default class PartyPanel{
     if(!p||p.id===this.selfId)return;
     this.menuTarget=p.id;this.menu.replaceChildren(node('strong','display:block;color:#f0ca7d;margin-bottom:6px;overflow-wrap:anywhere;',p.nickname));
     const party=this.data.party;
+    const mode=this.scene.onlineScene?.mapZone?.mode;
+    if(mode&&mode!=='safe'&&!party?.members.some(m=>m.id===p.id)){
+      const attack=btn('Atakuj (X)',()=>{this.scene.onlineScene?.engagePlayer(p.id);this.closeMenu();this.scene.game.canvas.focus({preventScroll:true});},'width:100%;margin-bottom:4px;color:#ffe1d8;background:#743c35;border-color:#c77c6d;font-weight:bold;');
+      this.menu.append(attack);
+    }
     const canInvite=(!party||party.leader===this.selfId&&party.members.length<6)&&!party?.members.some(m=>m.id===p.id);
     if(canInvite)this.menu.append(btn('Zaproś do grupy',()=>{this.send({type:'partyInvite',targetId:p.id});this.closeMenu();},'width:100%;margin-bottom:4px;'));
     const friend=this.data.friends?.some(f=>f.id===p.id&&f.confirmed===true);
@@ -149,8 +154,8 @@ export default class PartyPanel{
     this.menu.append(btn(enemy?'Usuń z wrogów':'Dodaj do wrogów',()=>{this.send({type:enemy?'enemyRemove':'enemyAdd',targetId:p.id});this.closeMenu();},'width:100%;color:var(--ardea-damage);'));
     const map=this.scene.cameras.main;
     this.menu.style.left=Math.max(map.x+65,Math.min(x+8,map.x+map.width-190))+'px';
-    this.menu.style.top=Math.max(map.y+4,Math.min(y+8,map.y+map.height-155))+'px';
     this.menu.style.display='block';
+    this.menu.style.top=Math.max(map.y+4,Math.min(y+8,map.y+map.height-this.menu.offsetHeight-4))+'px';
   }
   cyclePrivacy(){const modes=['all','friends','none'];return this.send({type:'partyPrivacy',mode:modes[(modes.indexOf(this.data.privacy)+1)%3]});}
   renderContacts(){

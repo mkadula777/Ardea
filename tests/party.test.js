@@ -306,7 +306,7 @@ test('Kafelki i skróty: G, Z, S; X zarezerwowany, bez aktywacji podczas pisania
   assert.equal(shortcutAction(e('g')),'invite');assert.equal(shortcutAction(e('v')),null);
   assert.equal(shortcutAction(e('s')),null);assert.equal(shortcutAction(e('s'),{combat:true}),'auto');
   assert.equal(shortcutAction(e('z'),{combat:true}),null);assert.equal(shortcutAction(e('z'),{combat:true,finished:true}),'finish');
-  assert.equal(shortcutAction(e('x')),null);assert.equal(shortcutAction({...e('g'),target:{tagName:'INPUT'}}),null);
+  assert.equal(shortcutAction(e('x')),'pvpAttack');assert.equal(shortcutAction(e('x'),{combat:true}),null);assert.equal(shortcutAction(e('s'),{combat:true,pvp:true}),null);assert.equal(shortcutAction({...e('g'),target:{tagName:'INPUT'}}),null);
   assert.equal(shortcutAction({...e('s'),repeat:true},{combat:true}),null);
   assert.equal(shortcutAction(e('g'),{blocked:true}),null);
   assert.equal(CHAT_COLORS.Grupa,'#c0a0ed');assert.equal(CHAT_COLORS.Prywatny,'#e9ce60');
@@ -554,4 +554,27 @@ test('Drużyna dostaje wygląd członków z serwera, a wiersz rysuje portret pos
     assert.ok(rows.every(r=>r.children[0].tag==='canvas'&&r.children[0].attrs['aria-label'].startsWith('Wygląd postaci')));
     assert.equal(draws.length,2);assert.ok(draws.every(args=>args[0]===image&&args[7]<=30&&args[8]<=38));p.destroy();
   }finally{if(oldDoc===undefined)delete globalThis.document;else globalThis.document=oldDoc;if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;}
+});
+
+test('9C: poległy w grupie PvE jest od razu w osadzie, po 30 s może chodzić i nadal uczestniczy w nagrodach',()=>{
+  const w=world(),[a,b]=add(w,2);near(w,a,b);group(w,a,b);engage(w,a);
+  const g=a.combat.group,f=g.fight;f.setNext('monster',0);f.setNext('player',100);f.setNext('player:2',100);
+  a.character.resources.hp.current=1;
+  // Wymuś pierwszy cel bez zmiany mechaniki silnika.
+  assert.equal(f.selectTarget('monster','player'),true);
+  assert.equal(w.groupCombat.step(g,0,false,null,'player'),true);
+  assert.equal(f.isAlive('player'),false);assert.ok(g.fallen.has(a.id));
+  assert.equal(a.mapKey,'mapa001');assert.equal(w.snapshot(a.id).recovery.unconsciousMs,30000);
+  assert.equal(w.combat.packet(a,0).state,null);
+  // Wstrzymaj kolejną turę tak, by walka trwała dłużej niż nieprzytomność.
+  g.readyAt=31000;g.deadline=39000;
+  w.tick(30000);
+  assert.equal(a.character.resources.hp.current,a.character.resources.hp.max);
+  assert.equal(f.isAlive('player'),false);
+  assert.equal(w.command(a.id,{type:'move',direction:'right'},30000),true);
+  assert.equal(w.waitingForGroup(a),true);
+  f.setNext('player:2',0);f.setNext('monster',101);f.actor('monster').resources.hp.current=1;
+  w.tick(31000);
+  assert.equal(action(w,b,'combatAttack',{turn:f.turns}),true);
+  assert.equal(g.fight.result,'win');assert.equal(a.character.experience,7);
 });
