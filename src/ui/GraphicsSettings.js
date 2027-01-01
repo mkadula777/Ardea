@@ -75,7 +75,7 @@ const GraphicsSettings = {
     this.scale.setGameSize(next.width,next.height);
     this.zastosujUstawieniaGrafiki();
     if(oldCombat){
-      this.combatPanel=new CombatPanel(this);
+      this.combatPanel=new CombatPanel(this,oldCombat.selectedSkill);
       if(this.odpoczynekDo!=null){
         this.combatPanel.renderRecovery(Math.max(0,Math.ceil((this.odpoczynekDo-this.time.now)/1000)));
       }else if(this.combat){
@@ -216,13 +216,14 @@ const GraphicsSettings = {
       const tlo = dodaj(this.add.rectangle(x, y, w, 36, 0x8c6948)
         .setStrokeStyle(1, 0xe6c58e)
         .setInteractive({ useHandCursor: true }), 16004);
-      tekst(x, y, label, 15, 16005);
+      const labelText=tekst(x, y, label, 15, 16005);
       tlo.on('pointerover', () => tlo.setFillStyle(0xb18a5d));
       tlo.on('pointerout', () => tlo.setFillStyle(0x8c6948));
       tlo.on('pointerdown', (pointer, lx, ly, event) => {
         event.stopPropagation();
         action();
       });
+      return labelText;
     };
 
     // Duża przesłona blokuje wszystkie kliknięcia również przy UI 75%.
@@ -232,7 +233,7 @@ const GraphicsSettings = {
 
     dodaj(this.add.rectangle(640, 300, 526, 496, 0x79583c)
       .setStrokeStyle(3, 0xc5a477), 16001);
-    tekst(640, 74, 'USTAWIENIA GRAFIKI', 22);
+    tekst(640, 74, 'USTAWIENIA', 22);
     dodaj(this.add.rectangle(640, 96, 460, 2, 0xc5a477), 16002);
 
     tekst(640, 121, 'Przybliżenie mapy (75–150%)', 16);
@@ -270,10 +271,14 @@ const GraphicsSettings = {
         this.statusUstawien?.setText('Wybrany motyw: '+palette.name);
       });
     });
-    this.statusUstawien=tekst(640,400,'Zmiany zapisywane w tej przeglądarce.',13);
-    przycisk(555,444,150,'Domyślne',()=>this.zmienUstawieniaGrafiki(100,100));
-    przycisk(725,444,150,'Zamknij',()=>this.zamknijUstawieniaGrafiki());
-    przycisk(640, 496, 320, 'Pełny ekran / okno', () => {
+    const lootLabel=()=> 'Autozamykaj zwykłe i unikaty: '+(this.lootPanel?.autoClose?'WŁ.':'WYŁ.');
+    const lootToggle=przycisk(640,397,340,lootLabel(),()=>{
+      this.lootPanel?.setAutoClose(!this.lootPanel.autoClose);lootToggle.setText(lootLabel());
+    });
+    this.statusUstawien=tekst(640,426,'Zmiany zapisywane w tej przeglądarce.',12);
+    przycisk(555,462,150,'Domyślne',()=>this.zmienUstawieniaGrafiki(100,100));
+    przycisk(725,462,150,'Zamknij',()=>this.zamknijUstawieniaGrafiki());
+    przycisk(640, 508, 320, 'Pełny ekran / okno', () => {
       this.scale.toggleFullscreen();
     });
   },

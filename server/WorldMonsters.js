@@ -1,4 +1,5 @@
 import MonsterData from '../src/monsters/MonsterData.js';
+import {publicHPPercent} from '../src/combat/CombatVisibility.js';
 import {MONSTER_SPAWNS,monsterBody} from '../src/world/WorldEntities.js';
 
 export class WorldMonsters{
@@ -12,7 +13,7 @@ export class WorldMonsters{
         map.nearest(spawn,p=>map.rectClear(monsterBody(p)));
       if(!pos)throw new Error('Brak wolnego miejsca na spawn: '+spawn.id);
       this.instances.set(spawn.id,{...spawn,...pos,name:stats.name,level:stats.level,
-        texture:stats.texture,hp:stats.resources.hp.current,maxHp:stats.resources.hp.max,
+        texture:stats.texture,rank:stats.type??'normal',grouped:Boolean(spawn.groupId),hp:stats.resources.hp.current,maxHp:stats.resources.hp.max,
         respawnMs:stats.respawnSeconds*1000,active:true,respawnAt:null,engagedBy:null});
     }
     for(const key of maps.keys())this.refreshCollisions(key);
@@ -39,7 +40,7 @@ export class WorldMonsters{
   snapshot(mapKey,now){
     return [...this.instances.values()].filter(m=>!mapKey||m.mapKey===mapKey).map(m=>({
       id:m.id,definitionId:m.definitionId,mapKey:m.mapKey,x:m.x,y:m.y,name:m.name,level:m.level,texture:m.texture,
-      active:m.active,engaged:Boolean(m.engagedBy),hp:m.hp,maxHp:m.maxHp,respawnInMs:m.active?0:Math.max(0,m.respawnAt-now)
+      rank:m.rank,grouped:m.grouped,active:m.active,engaged:Boolean(m.engagedBy),hpPercent:publicHPPercent({current:m.hp,max:m.maxHp}),respawnInMs:m.active?0:Math.min(m.respawnMs,Math.max(0,Math.ceil(m.respawnAt-now)))
     }));
   }
 }

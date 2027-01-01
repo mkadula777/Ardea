@@ -1,8 +1,8 @@
 // Jedyny katalog przedmiotów. Ikonka 32x32, statystyki i wymagania
 // są niezależne od fizycznej kopii danego przedmiotu w torbie.
 export const RARITIES = Object.freeze({
-  common: {name:'Pospolity', short:'pospol', bg:'#666a6e', border:'#95999d', text:'#d0d3d5', lightText:'#42484d'},
-  unique: {name:'Unikalny', short:'uni', bg:'#4c8247', border:'#89bd80', text:'#b1e2aa', lightText:'#1b351a'},
+  common: {name:'Zwykły', short:'pospol', bg:'#666a6e', border:'#95999d', text:'#d0d3d5', lightText:'#42484d'},
+  unique: {name:'Unikatowy', short:'uni', bg:'#4c8247', border:'#89bd80', text:'#b1e2aa', lightText:'#1b351a'},
   epic: {name:'Epicki', short:'epik', bg:'#694093', border:'#ba91dc', text:'#dac0f5', lightText:'#351541'},
   legendary: {name:'Legendarny', short:'lega', bg:'#bb7431', border:'#edb16f', text:'#ffd39b', lightText:'#502b0d'}
 });

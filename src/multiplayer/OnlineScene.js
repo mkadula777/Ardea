@@ -3,6 +3,7 @@ import InventorySystem from '../items/InventorySystem.js';
 import {isDirection} from './Protocol.js';
 import {MAP_ASSETS} from '../world/WorldEntities.js';
 import OnlineFightView from './OnlineFightView.js';
+import {percentAsHP,publicHPPercent} from '../combat/CombatVisibility.js';
 import CombatPanel from '../ui/CombatPanel.js';
 import LoginPanel from '../ui/LoginPanel.js';
 
@@ -11,6 +12,7 @@ export default class OnlineScene{
   constructor(scene){
     this.scene=scene;this.selfId=null;this.seq=-1;this.self=null;
     this.combatVersion=-1;this.combatId=null;this.combatPhase=null;
+    this.inventorySerial=0;this.inventoryPending=null;
     this.remotes=new Map();this.monsterStates=new Map();this.lastDirection=null;this.lastSent=-Infinity;this.blocked=false;this.hasPosition=false;this.destroyed=false;
     // Fizyka przeglądarki nie prowadzi postaci online – wyświetla stan serwera.
     scene.zatrzymajRuch();scene.player.body.moves=false;scene.player.body.checkCollision.none=true;
@@ -35,6 +37,7 @@ export default class OnlineScene{
       },
       onChatHistory:m=>scene.chatPanel?.replaceServerHistory(m),
       onCombat:m=>this.applyCombat(m),
+      onInventoryResult:m=>this.applyInventoryResult(m),
       onAuthRequired:()=>this.loginPanel.authRequired(),
       onAuthError:message=>this.loginPanel.error(message),
       onLoggedOut:()=>window.location.reload(),
@@ -46,19 +49,20 @@ export default class OnlineScene{
     this.scene.chatPanel?.setMultiplayerStatus(text);
     this.scene.chatPanel?.addMessage('System',text,'System');
     if(text.startsWith('Rozłączono')||text.startsWith('Brak połączenia')||text.startsWith('Niezgodna')){
-      this.self=null;this.selfId=null;this.closeCombat();
+      this.self=null;this.selfId=null;this.inventoryPending=null;this.closeCombat();
       this.loginPanel?.disconnected(text);
       this.scene.chatPanel?.setLoggedIn(false);
       for(const id of this.remotes.keys())this.removeRemote(id);
       this.scene.player.anims.stop();
       for(const m of this.scene.potwory)m.aktywny=false;
-      this.scene.aktualizujWidocznoscWilka();this.monsterStates.clear();
+      this.scene.aktualizujWidocznoscWilka();this.monsterStates.clear();this.scene.groundDropView?.clear();this.scene.lootPanel?.setView(null);
     }
   }
   welcome(m){
     const s=this.scene;
     this.selfId=m.selfId;this.seq=-1;this.hasPosition=false;
-    this.combatVersion=0;
+    this.combatVersion=Number.isSafeInteger(m.characterVersion)?m.characterVersion-(m.hasCombat?1:0):0;
+    this.inventoryPending=null;
     this.applyCharacter(m.character);
     this.status('Online: '+m.character.nickname+' · wspólny świat');
     this.scene.chatPanel?.setLoggedIn(true);
@@ -71,6 +75,31 @@ export default class OnlineScene{
     s.ekwipunekStrony=s.inventorySystem.pages;
     if(s.itemPanel)s.itemPanel.model=s.inventorySystem;
     s.odswiezPanelPostaci();
+  }
+  canInventoryAct(){
+    return Boolean(this.net?.ready&&this.selfId&&this.hasPosition&&this.combatVersion>=0&&
+      !this.inventoryPending&&!this.loginPanel?.isOpen&&(!this.scene.combatPanel||this.scene.lootPanel?.data?.pending?.length));
+  }
+  inventoryAction(action,fields){
+    if(!this.canInventoryAct())return false;
+    const requestId=++this.inventorySerial;
+    const command={type:'inventory',requestId,version:this.combatVersion,action,...fields};
+    if(!this.net.send(command))return false;
+    this.inventoryPending={requestId,expiresAt:performance.now()+5000};
+    return true;
+  }
+  applyInventoryResult(packet){
+    if(this.destroyed)return;
+    const pending=this.inventoryPending?.requestId===packet.requestId;
+    if(packet.ok&&packet.combatState&&packet.character?.id===this.selfId)this.applyCombat(packet.combatState);
+    else if(packet.ok&&Number.isSafeInteger(packet.version)&&packet.version>this.combatVersion&&
+      packet.character?.id===this.selfId){
+      this.combatVersion=packet.version;
+      this.applyCharacter(packet.character);
+    }
+    if(!pending)return;
+    this.inventoryPending=null;
+    this.scene.itemPanel?.status({ok:packet.ok,message:packet.message||'Operacja ekwipunku zakończona.'});
   }
   closeCombat(){
     const s=this.scene;
@@ -96,6 +125,7 @@ export default class OnlineScene{
       s.itemPanel?.cancelInteraction();
     }
     this.applyCharacter(packet.character);
+    s.lootPanel?.setView(packet.lootView??null);
     if(!state){s.input.keyboard?.resetKeys();return;}
     this.combatId=state.id;this.combatPhase=state.phase;
     this.lastDirection=null;s.zatrzymajRuch();s.input.keyboard?.resetKeys();
@@ -115,7 +145,8 @@ export default class OnlineScene{
   attack(skillId=null){
     const s=this.scene,f=s.combat;
     if(!f||f.result||f.auto||f.turn!=='player'||f.isStunned('player')||
-      s.time.now<s.combatStepAt||s.time.now>=s.combatWindow.deadline)return false;
+      s.time.now<s.combatStepAt||s.time.now>=s.combatWindow.deadline||
+      (skillId!=null&&!f.canUseSkill('player',skillId)))return false;
     return this.net.send({type:'combatAttack',fightId:f.id,turn:f.turns,skillId});
   }
   toggleAuto(){
@@ -125,7 +156,7 @@ export default class OnlineScene{
   }
   finishCombat(){
     const f=this.scene.combat;
-    return Boolean(f?.result&&this.net.send({type:'combatFinish',fightId:f.id}));
+    return Boolean(f?.result&&!this.scene.lootPanel?.blocking&&this.net.send({type:'combatFinish',fightId:f.id}));
   }
   updateCombat(){
     const s=this.scene;if(!s.combatPanel)return false;
@@ -141,7 +172,7 @@ export default class OnlineScene{
     const s=this.scene;if(key===s.currentMapKey)return;
     for(const id of this.remotes.keys())this.removeRemote(id);
     if(s.combatPanel)this.closeCombat();
-    this.monsterStates.clear();
+    this.monsterStates.clear();s.groundDropView?.clear();
     s.chatPanel?.setChatMap?.(key);
     // Istniejące funkcje przełączają grafikę i UI mapy, nigdy nie wybierają
     // lokacji online. Wywołuje je wyłącznie potwierdzony snapshot serwera.
@@ -161,9 +192,11 @@ export default class OnlineScene{
       const old=this.monsterStates.get(m.id), changed=view.aktywny!==m.active;
       view.aktywny=m.active===true;
       view.engaged=m.engaged===true;
-      view.resources.hp.current=m.hp;view.resources.hp.max=m.maxHp;
+      const rankChanged=view.type!==(m.rank??'normal')||Boolean(view.grouped)!==Boolean(m.grouped);
+      view.type=m.rank??'normal';view.grouped=Boolean(m.grouped);
+      Object.assign(view.resources.hp,percentAsHP(m.hpPercent??publicHPPercent({current:m.hp,max:m.maxHp})));
       view.respawnInMs=m.respawnInMs;
-      if(!old||old.engaged!==m.engaged){
+      if(!old||old.engaged!==m.engaged||rankChanged){
         s.nazwaWilka.setText?.(m.name+' ('+m.level+' lvl)'+(view.engaged?' · w walce':''));
         s.rysujRamkeWilka();
       }
@@ -196,6 +229,7 @@ export default class OnlineScene{
       this.scene.cameras.main.centerOn(self.x,self.y);
     }
     this.applyMonsters(m.monsters);
+    this.scene.groundDropView?.sync(m.groundDrops);
     const ids=new Set();
     for(const p of m.players){
       if(!this.validActor(p)||p.id===this.selfId||p.mapKey!==self.mapKey)continue;
@@ -282,9 +316,14 @@ export default class OnlineScene{
   update(time,delta){
     const s=this.scene,k=s.keys;
     this.render(delta);
+    if(this.inventoryPending&&performance.now()>=this.inventoryPending.expiresAt){
+      // Nigdy nie powtarzamy automatycznie operacji, która mogła dojść do serwera.
+      this.inventoryPending=null;
+      this.scene.itemPanel?.status({ok:false,message:'Brak potwierdzenia. Sprawdź ekwipunek lub zaloguj się ponownie.'});
+    }
     if(this.loginPanel?.isOpen||!this.net.ready)return;
     if(this.updateCombat())return;
-    const blocked=document.hidden||!document.hasFocus()||s.worldMapOpen||s.inventoryBusy||s.skillPanelOpen||s.chatTyping||
+    const blocked=s.lootPanel?.blocking||document.hidden||!document.hasFocus()||s.worldMapOpen||s.inventoryBusy||s.skillPanelOpen||s.chatTyping||
       s.ustawieniaOtwarte||s.journalOpen||s.dialogOpen||s.menuNPC;
     if(blocked){
       if(!this.blocked)this.stop(true);

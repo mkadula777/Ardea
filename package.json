@@ -9,7 +9,8 @@
     "simulate": "node scripts/simulate.js",
     "test:combat": "node --test tests/combat.test.js",
     "server:mp": "node server/index.js",
-    "test:multiplayer": "node --test tests/multiplayer.test.js"
+    "test:multiplayer": "node --test tests/multiplayer.test.js",
+    "test:loot": "node --test tests/loot.test.js"
   },
   "dependencies": {
     "phaser": "^3.90.0",

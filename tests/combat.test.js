@@ -1262,3 +1262,414 @@ test('Długi log jest pełny, stronicowanie obejmuje każdy wpis bez tworzenia w
   assert.equal(panel.entries,125);assert.equal(seen.size,125);
   assert.deepEqual(fight.log.slice(0,123),original);
 });
+
+import { combatLayout } from '../src/ui/CombatLayout.js';
+import { skillAvailability, combatAttackChoice } from '../src/ui/CombatSelection.js';
+import { QuickUseClick, quickUsable, QUICK_USE_MS } from '../src/ui/QuickUseClick.js';
+
+test('Nowy panel: arena rośnie, wszystkie akcje i kafelki mieszczą się bez nakładania',()=>{
+  const rect=(x,y,w,h)=>({left:x-w/2,right:x+w/2,top:y-h/2,bottom:y+h/2});
+  const noOverlap=(a,b)=>a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top;
+  for(const w of [220,320,430,510,699,700,860,1004,1440])for(const h of [600,700,900])
+    for(const grouped of [false,true]){
+      const l=combatLayout(w,h,{grouped,largeBattle:grouped}),a=l.arena;
+      const boxes=[l.status,l.resource,l.buttons.attack,l.buttons.auto,...l.tiles].map(r=>rect(r.x,r.y,r.w,r.h));
+      boxes.push(rect(l.skillHeading.x,l.skillHeading.y,l.skillHeading.w,13));
+      for(const b of boxes){
+        assert.ok(b.left>=l.ax-1e-8&&b.right<=l.ax+l.aw+1e-8);
+        assert.ok(b.top>=l.controlTop&&b.bottom<=l.controlTop+l.controlH);
+      }
+      for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++)
+        assert.ok(noOverlap(boxes[i],boxes[j]),JSON.stringify({w,h,grouped,i,j}));
+      assert.ok(a.y+a.height<l.controlTop);
+      assert.ok(l.buttons.attack.y<l.buttons.auto.y);
+      if(w>=700&&h===600)assert.ok(a.height>=(grouped?342:302)+80);
+      if(w>=510&&w<700&&h===600)assert.ok(a.height>(grouped?232:170));
+    }
+});
+test('Nowa arena 6vs6: także po podejściu wszystkie 12 miejsc jest rozłącznych',()=>{
+  const f=new GroupFight(Array.from({length:6},(_,i)=>dummy('A'+i)),
+    Array.from({length:6},(_,i)=>dummy('B'+i)),()=>.99);
+  for(const w of [510,620,740,880,1004,1400]){
+    const l=combatLayout(w,600,{grouped:true,largeBattle:true});
+    const slots=arenaLayout(f,l.arena,{compact:l.compact});
+    assert.equal(slots.length,12);
+    const boxes=slots.flatMap(s=>[[s.x,s.y],[s.destX,s.destY]].map(([x,y])=>({
+      id:s.id,left:x-s.hitW/2,right:x+s.hitW/2,top:y+s.hitTop-s.y,bottom:y+s.hitBottom-s.y
+    })));
+    for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){
+      const a=boxes[i],b=boxes[j];
+      if(a.id!==b.id)assert.ok(a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top);
+    }
+  }
+});
+test('Wybór umki nie wykonuje ataku; brak zasobu zachowuje zaznaczenie i nie wysyła zwykłego ataku',()=>{
+  const c=learn(atLevel('mag'),'fireball'),b=actor('Cel',{attackSpeed:.1});
+  b.resources.hp={current:20000,max:20000};b.attackRange='ranged';
+  const f=new TurnFight(c,b,()=>.99),calls=[];
+  const mana=f.actor('player').resources.mana,skill=f.getSkill('player','fireball');
+  mana.current=skill.cost;
+  const panel={selectedSkill:null,scene:{combat:f,atakGracza:id=>calls.push(id)},renderFight(){}};
+  const choose=id=>CombatPanel.prototype.chooseSkill.call(panel,id);
+  const attack=()=>CombatPanel.prototype.pressAttack.call(panel);
+  const logSize=f.log.length;
+  assert.ok(skillAvailability(f,'fireball').usable);
+  choose('fireball');
+  assert.equal(panel.selectedSkill,'fireball');assert.equal(f.log.length,logSize);assert.deepEqual(calls,[]);
+  attack();assert.deepEqual(calls,['fireball']);
+  mana.current=0;
+  assert.equal(skillAvailability(f,'fireball').reason,'Masz za mało many.');
+  assert.equal(combatAttackChoice(f,'fireball').enabled,false);
+  attack();assert.deepEqual(calls,['fireball']);assert.equal(panel.selectedSkill,'fireball');
+  choose('thunder');assert.equal(panel.selectedSkill,'fireball'); // niepoznana umka
+  mana.current=skill.cost;
+  attack();assert.deepEqual(calls,['fireball','fireball']);
+  mana.current=0;
+  choose('fireball');assert.equal(panel.selectedSkill,null);
+  attack();assert.deepEqual(calls,['fireball','fireball',null]);
+  f.auto=true;choose('fireball');attack();assert.equal(calls.length,3);
+});
+test('Magiczny atak bazowy, krytyk i wynik są niebieskie; fizyczny i trucizna mają odrębne kolory',()=>{
+  const f=new TurnFight(learn(atLevel('mag'),'fireball'),actor('Cel',{attackSpeed:.1}),()=>.99);
+  assert.ok(f.attack('player'));
+  const entry=f.log.find(e=>e.type==='attack');
+  const colored=combatLogLines(entry).flatMap(l=>l.parts).filter(p=>p.color===LOG_COLORS.magic);
+  assert.ok(colored.some(p=>p.text===String(entry.raw)));
+  assert.ok(colored.some(p=>p.text===String(entry.damage)));
+  assert.notEqual(LOG_COLORS.magic,LOG_COLORS.poison);
+});
+test('Dwuklik mikstury: jeden activate, pojedynczy klik, inny slot i zmiana stosu',()=>{
+  const click=new QuickUseClick(),a={kind:'bag'},b={kind:'bag'},entry={id:'health_small',quantity:8},point={x:20,y:30};
+  assert.ok(quickUsable(a,{heal:30}));assert.ok(!quickUsable(a,{slot:'armor'}));
+  assert.equal(click.click(a,entry,point,0),'wait');
+  assert.equal(click.take(QUICK_USE_MS-1),null);
+  assert.equal(click.click(a,entry,point,100),'use');
+  assert.equal(click.take(1000),null);
+  assert.equal(click.click(a,entry,point,2000),'wait');
+  assert.equal(click.take(2300).target,a);
+  click.click(a,entry,point,3000);
+  assert.equal(click.click(b,entry,point,3100),'wait');
+  assert.equal(click.click(b,{...entry,quantity:7},point,3110),'wait');
+  click.clear();assert.equal(click.take(4000),null);
+});
+
+test('Wybrana umiejętność zachowuje złotą ramkę przy braku zasobu i jest wygaszona',()=>{
+  const c=learn(atLevel('mag'),'fireball'),b=actor('Cel',{attackSpeed:.1});
+  b.attackRange='ranged';const f=new TurnFight(c,b,()=>.99);
+  const mana=f.actor('player').resources.mana,skill=f.getSkill('player','fireball');
+  const label=()=>({setAlpha(a){this.alpha=a;},setText(t){this.text=t;}});
+  const tile={def:{id:'fireball'},title:label(),cost:label(),bg:{input:{},setFillStyle(c){this.fill=c;},setStrokeStyle(w,c){this.stroke=c;}}};
+  const panel={scene:{},selectedSkill:'fireball',skillButtons:[tile],setSkillHeading(){},refreshSkillTooltip(){}};
+  mana.current=skill.cost;
+  CombatPanel.prototype.refreshSkillButtons.call(panel,f,false);
+  const fill=tile.bg.fill;
+  assert.equal(tile.title.alpha,1);
+  assert.equal(tile.bg.stroke,0xe8c46b);
+  mana.current=0;
+  CombatPanel.prototype.refreshSkillButtons.call(panel,f,false);
+  assert.ok(tile.title.alpha<1);assert.notEqual(tile.bg.fill,fill);
+  assert.equal(tile.bg.stroke,0xe8c46b);
+  assert.equal(panel.selectedSkill,'fireball');
+  assert.equal(tile.bg.input.enabled,true);
+});
+
+test('Przygotowanie kafelka podczas ruchu przeciwnika nie wydaje tury',()=>{
+  const f={turn:'monster',result:null,auto:false,usedRecovery:{player:false},
+    getSkill:()=>({id:'fireball',cost:5,resource:'mana',kind:'attack'}),
+    actor:()=>({resources:{mana:{current:10,max:10}}}),skillReason:()=> 'Poczekaj na swój ruch.',
+    canUseSkill:()=>false};
+  const panel={selectedSkill:null,scene:{combat:f,atakGracza:()=>assert.fail('Atak w cudzej turze')},renderFight(){}};
+  CombatPanel.prototype.chooseSkill.call(panel,'fireball');
+  assert.equal(panel.selectedSkill,'fireball');
+  assert.equal(skillAvailability(f,'fireball').selectable,true);
+  assert.equal(skillAvailability(f,'fireball').usable,false);
+  CombatPanel.prototype.pressAttack.call(panel);
+});
+
+import { combatTargetState } from '../src/ui/CombatTargets.js';
+import { AURA_COLORS, AuraTextureCache, createFighterAura } from '../src/ui/FighterAura.js';
+
+test('Sześć wojowników: jedna pionowa formacja z przesunięciem pół kratki, krok bez zmiany Y',()=>{
+  const f=new GroupFight(Array.from({length:6},(_,i)=>dummy('A'+i)),
+    Array.from({length:6},(_,i)=>dummy('B'+i)),()=>.99);
+  const area={x:242,y:38,width:806,height:428};
+  const slots=arenaLayout(f,area);
+  for(const team of ['player','monster']){
+    const row=slots.filter(s=>s.team===team).sort((a,b)=>a.y-b.y);
+    assert.ok(row.every(s=>s.wideFormation&&s.visualH>=35&&s.y===s.destY));
+    assert.equal(new Set(row.map(s=>s.y)).size,6);
+    assert.equal(new Set(row.map(s=>s.x)).size,2);
+    assert.equal(Math.max(...row.map(s=>s.x))-Math.min(...row.map(s=>s.x)),16);
+    assert.deepEqual(row.map(s=>s.line),[1,2,1,2,1,2]);
+    assert.ok(row.every(s=>team==='player'?s.destX>s.x:s.destX<s.x));
+  }
+  for(const id of f.tieOrder)f.approaches[id]=1;
+  f.actor('monster:6').resources.hp.current=0;
+  assert.deepEqual(arenaLayout(f,area).map(s=>[s.id,s.destX,s.destY]),slots.map(s=>[s.id,s.destX,s.destY]));
+  assert.ok(arenaLayout(f,area,{classic:true}).every(s=>!s.wideFormation));
+  assert.ok(arenaLayout(f,{...area,height:320}).every(s=>!s.wideFormation));
+});
+
+test('Nowa szeroka formacja: wszystkie kombinacje 1–6 wręcz/dystans bez kolizji pól i HP',()=>{
+  const units=(team,n,melee)=>Array.from({length:n},(_,i)=>dummy(team+i,{range:i<melee?'melee':'ranged'}));
+  const area={x:242,y:38,width:620,height:428},mid=area.x+area.width/2;
+  for(let a=1;a<=6;a++)for(let b=1;b<=6;b++)if(Math.max(a,b)>=5)
+    for(let ma=0;ma<=a;ma++)for(let mb=0;mb<=b;mb++){
+      const f=new GroupFight(units('A',a,ma),units('B',b,mb),()=>.99,{log:false});
+      const slots=arenaLayout(f,area),boxes=[];
+      for(const s of slots){
+        assert.ok(s.wideFormation&&s.visualW>0&&s.visualH>=35);
+        assert.ok(s.spriteX-s.visualW/2>=s.x-s.hitW/2-1e-8);
+        assert.ok(s.spriteX+s.visualW/2<=s.x+s.hitW/2+1e-8);
+        assert.ok(s.hpLabelX-s.hpLabelW/2>=s.x-s.hitW/2-1e-8);
+        assert.ok(s.hpLabelX+s.hpLabelW/2<=s.x+s.hitW/2+1e-8);
+        assert.ok(s.hpX-s.hpW/2>=s.x-s.hitW/2-1e-8);
+        assert.ok(s.hpX+s.hpW/2<=s.x+s.hitW/2+1e-8);
+        assert.equal(s.y,s.destY);
+        for(const [x,y] of [[s.x,s.y],[s.destX,s.destY]]){
+          const box={id:s.id,left:x-s.hitW/2,right:x+s.hitW/2,top:y+s.hitTop-s.y,bottom:y+s.hitBottom-s.y};
+          assert.ok(box.top>=area.y&&box.bottom<=area.y+area.height);
+          assert.ok(box.left>=area.x&&box.right<=area.x+area.width);
+          assert.ok(s.team==='player'?box.right<=mid:box.left>=mid);
+          boxes.push(box);
+        }
+      }
+      for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){
+        const x=boxes[i],y=boxes[j];
+        if(x.id!==y.id)assert.ok(x.right<=y.left||y.right<=x.left||x.bottom<=y.top||y.bottom<=x.top);
+      }
+    }
+});
+
+test('Aura wojownika: zasięg z silnika, wskazany daleki cel bez poświaty, krok odblokowuje atak',()=>{
+  const c=learn(atLevel('wojownik',40),'power_strike');
+  const f=new GroupFight([c],Array.from({length:6},(_,i)=>dummy('B'+i,{speed:.1})),()=>.99);
+  const front=f.formation('monster').find(s=>s.line===1).id,back=f.formation('monster').find(s=>s.line===2).id;
+  assert.ok(combatTargetState(f,front).aura);
+  assert.equal(combatTargetState(f,back).aura,null);
+  assert.match(combatTargetState(f,back).hint,/podejść/);
+  assert.equal(combatTargetState(f,back).clickable,true);
+  assert.ok(f.selectTarget('player',back));
+  assert.ok(combatTargetState(f,back).chosen);
+  assert.equal(combatTargetState(f,back).aura,null);
+  assert.ok(f.attack('player'));
+  assert.equal(f.approaches.player,1);
+  assert.equal(combatTargetState(f,back).aura,'selected');
+  f.actor(back).resources.hp.current=0;
+  assert.equal(combatTargetState(f,back).aura,null);
+  assert.equal(combatTargetState(f,back).clickable,false);
+  f.auto=true;assert.equal(combatTargetState(f,front).aura,null);
+});
+test('Prowokacja: podświetla też tylną linię; wymuszony cel i pozostałe legalne cele według planu',()=>{
+  const c=learn(atLevel('wojownik',40),'taunt',4);
+  c.resources.energy.max=c.resources.energy.current=1000;
+  const f=new GroupFight([c],Array.from({length:6},(_,i)=>dummy('B'+i,{speed:.1})),()=>.99);
+  const back=f.formation('monster').find(s=>s.line===2).id;
+  assert.equal(f.canReach('player',back),false);
+  assert.equal(combatTargetState(f,back,{selectedSkill:'taunt'}).aura,'available');
+  const plan=f.targetPlan('player','taunt');
+  const selection=selectionWindow(0,turnWindow(0),plan,'taunt');
+  assert.ok(addSelection(selection,back));
+  assert.equal(combatTargetState(f,back,{selectedSkill:'taunt',selection}).aura,'selected');
+  assert.ok(f.attack('player','taunt',f.fillTargets(plan,selection.selected)));
+  assert.equal(f.provoker(back),'player');
+  f.effect('player','taunt',back,2);
+  const other=f.teams.monster.find(id=>id!==back);
+  assert.equal(combatTargetState(f,other).aura,null);
+  assert.equal(combatTargetState(f,other).clickable,false);
+  assert.match(combatTargetState(f,other).hint,/Prowokacja/);
+  const forcedPlan=f.targetPlan('player','taunt');
+  assert.ok(forcedPlan.forced.includes(back));
+  assert.equal(combatTargetState(f,back,{selectedSkill:'taunt'}).aura,'selected');
+  assert.equal(combatTargetState(f,other,{selectedSkill:'taunt'}).aura,'available');
+  c.resources.energy.current=0;
+  assert.equal(combatTargetState(f,other,{selectedSkill:'taunt'}).aura,null);
+});
+test('Aura leczenia, tarczy i AoE respektuje plan celów, nie tylko drużynę i zasięg',()=>{
+  const c=learn(learn(atLevel('paladyn',40),'heal'),'protective_shield');
+  c.resources.mana.max=c.resources.mana.current=1000;
+  const a=dummy('Ranny',{range:'ranged'});a.resources.hp.current=100;
+  const f=new GroupFight([c,a],[dummy('Wróg')],()=>.99);
+  assert.equal(combatTargetState(f,'player:2',{selectedSkill:'heal'}).aura,'available');
+  assert.equal(combatTargetState(f,'player',{selectedSkill:'heal'}).aura,null);
+  assert.match(combatTargetState(f,'player',{selectedSkill:'heal'}).hint,/pełne HP/);
+  assert.equal(combatTargetState(f,'monster',{selectedSkill:'heal'}).aura,null);
+  assert.equal(combatTargetState(f,'player',{selectedSkill:'protective_shield'}).aura,'available');
+  const mage=learn(atLevel('mag',40),'fire_rain');
+  const g=new GroupFight([mage],Array.from({length:4},()=>dummy('Wróg')),()=>.99);
+  for(const id of g.teams.monster)assert.equal(combatTargetState(g,id,{selectedSkill:'fire_rain'}).aura,'available');
+  g.effect('player','taunt','monster:2',2);
+  assert.equal(combatTargetState(g,'monster:2',{selectedSkill:'fire_rain'}).aura,'selected');
+});
+test('Aura sylwetki: tekstury z maski klatki są współdzielone, emitują kontur i nie zmieniają pipeline sprite’a',()=>{
+  const canvasCalls=[], created=[], removed=[], moved=[];
+  const fakeCanvas=(width,height)=>{
+    const ctx={globalAlpha:1,globalCompositeOperation:'source-over',
+      drawImage(...args){canvasCalls.push([this.globalCompositeOperation,args]);},
+      clearRect(){},fillRect(){}};
+    return {width,height,getContext:()=>ctx};
+  };
+  const scene={textures:{
+    createCanvas(key,w,h){const canvas=fakeCanvas(w,h),entry={key,canvas,refresh(){this.refreshed=true;}};
+      created.push(entry);return entry;},
+    remove(key){removed.push(key);}
+  },children:{moveBelow(a,b){moved.push([a,b]);}},
+    add:{image(x,y,texture){return {x,y,texture,visible:true,setOrigin(){return this;},
+      setDisplaySize(w,h){this.displayWidth=w;this.displayHeight=h;return this;},
+      setFlipX(v){this.flipX=v;return this;},setVisible(v){this.visible=v;return this;},
+      setTexture(v){this.texture=v;return this;}};}}
+  };
+  const sprite={x:20,y:60,width:32,height:48,displayWidth:24,displayHeight:36,flipX:true,visible:true,
+    texture:{key:'hero'},frame:{name:4,cutX:128,cutY:0,cutWidth:32,cutHeight:48,source:{image:{id:'sheet'}}},
+    preFX:{setPadding(){assert.fail('Oryginalny sprite nie może używać FX');},
+      addGlow(){assert.fail('Oryginalny sprite nie może używać FX');}}};
+  const cache=new AuraTextureCache(scene,fakeCanvas);
+  const a=createFighterAura(scene,sprite,x=>x,cache);
+  const b=createFighterAura(scene,{...sprite,x:120},x=>x,cache);
+  assert.equal(created.length,2,'jedna para tekstur dla tej samej klatki i skali');
+  assert.ok(created.every(t=>t.refreshed));
+  assert.ok(canvasCalls.some(([op,args])=>op==='destination-out'&&args.length===3));
+  assert.ok(canvasCalls.some(([,args])=>args[0]===sprite.frame.source.image&&args[1]===128));
+  const halo=a.objects[0];assert.equal(halo.y,42);assert.equal(halo.flipX,true);
+  assert.equal(halo.visible,false);assert.equal(moved[0][1],sprite);
+  a.set('available');assert.equal(halo.visible,true);assert.equal(halo.texture,created[0].key);
+  a.set('selected');assert.equal(halo.texture,created[1].key);
+  a.set(null);assert.equal(halo.visible,false);assert.equal(sprite.visible,true);
+  assert.equal(b.objects[0].visible,false);
+  cache.destroy();assert.deepEqual(removed,created.map(t=>t.key));
+});
+
+test('Aura bez tekstury: mocne warstwy wokół sylwetki także w WebGL, bez preFX',()=>{
+  const sprite={x:20,y:60,width:32,height:48,visible:true,preFX:{addGlow(){assert.fail('Nie używamy efektów GPU');}}};
+  const layers=[];
+  const aura=createFighterAura({game:{renderer:{gl:{}}},add:{ellipse(x,y,w,h){
+    const l={x,y,w,h,setVisible(v){this.visible=v;return this;},
+      setFillStyle(c,a){this.color=c;this.alpha=a;return this;},
+      setStrokeStyle(w,c,a){this.stroke={w,c,a};return this;}};
+    layers.push(l);return l;
+  }}},sprite,x=>x);
+  aura.set('available');assert.equal(layers.length,3);
+  assert.equal(layers[0].visible,false);
+  assert.ok(layers.slice(1).every(l=>l.y===36&&l.h>48&&l.visible&&l.color===AURA_COLORS.available));
+  assert.ok(layers[2].stroke.w>=2&&layers[2].stroke.a>=.9);
+  aura.set('selected');assert.equal(layers[2].color,AURA_COLORS.selected);assert.equal(layers[0].visible,true);
+  assert.ok(layers[0].h<=8&&layers[0].y===59);
+  aura.set(null,true);assert.equal(layers[0].visible,true);assert.equal(layers[1].visible,false);
+  aura.set(null);assert.ok(layers.every(l=>!l.visible));assert.ok(sprite.visible);
+});
+
+test('Awaria generowania aury usuwa pustą teksturę i nie przenosi się na walkę',()=>{
+  const removed=[];
+  const scene={textures:{createCanvas(key){return {canvas:{}};},remove(key){removed.push(key);}}};
+  const cache=new AuraTextureCache(scene,()=>{throw new Error('Canvas niedostępny');});
+  const sprite={texture:{key:'hero'},displayWidth:24,displayHeight:36,
+    frame:{name:4,source:{image:{}},cutWidth:32,cutHeight:48,cutX:0,cutY:0}};
+  assert.equal(cache.get(sprite,'available'),null);
+  assert.equal(removed.length,1);
+  assert.equal(cache.get(sprite,'available'),null);
+  cache.destroy();assert.equal(removed.length,1);
+});
+
+test('Prowokacja rangi 1 pod wymuszeniem: tylko jeden faktyczny cel choć plan zna pozostałych',()=>{
+  const c=learn(atLevel('wojownik',40),'taunt');
+  c.resources.energy.max=c.resources.energy.current=1000;
+  const f=new GroupFight([c],[dummy('A'),dummy('B'),dummy('C'),dummy('D')],()=>.99);
+  f.effect('player','taunt','monster:4',2);
+  const plan=f.targetPlan('player','taunt');
+  assert.equal(plan.required,1);assert.deepEqual(plan.forced,['monster:4']);
+  assert.ok(plan.candidates.includes('monster'));
+  assert.equal(combatTargetState(f,'monster:4',{selectedSkill:'taunt'}).aura,'selected');
+  assert.equal(combatTargetState(f,'monster',{selectedSkill:'taunt'}).aura,null);
+});
+
+import { paintDefeatedFrame } from '../src/ui/FighterAura.js';
+import { combatStatsView, combatStatsLines } from '../src/combat/CombatStatsView.js';
+
+test('Pokonana sylwetka: rzeczywista szarość zachowuje oryginalną alfę i kontrast',()=>{
+  const data=new Uint8ClampedArray([255,180,30,255,90,35,180,128,100,255,30,0]);
+  const ctx={drawImage(){},getImageData(){return {data};},putImageData(p){assert.equal(p.data,data);}};
+  paintDefeatedFrame({width:3,height:1,getContext:()=>ctx},{
+    source:{image:{}},cutX:0,cutY:0,cutWidth:3,cutHeight:1
+  });
+  assert.equal(data[0],data[1]);assert.equal(data[1],data[2]);
+  assert.ok(data[0]>80&&data[0]<230);
+  assert.equal(data[4],data[5]);assert.equal(data[5],data[6]);
+  assert.deepEqual([data[3],data[7],data[11]],[255,128,0]);
+  assert.deepEqual(Array.from(data.slice(8,11)),[100,255,30]);
+});
+test('Poległy zmienia teksturę raz, pozostaje w pełni widoczny, ma podgląd i nie jest klikalnym celem',()=>{
+  const calls=[];
+  const label=()=>({setAlpha(a){this.alpha=a;},setColor(c){this.color=c;}});
+  const image={...label(),setTexture(...a){calls.push(a);return this;},
+    setDisplaySize(w,h){this.width=w;this.height=h;return this;},
+    setOrigin(){return this;},clearTint(){calls.push('clearTint');},setTint(t){this.tint=t;}};
+  const fighter={image,name:label(),nameColor:'#b2dea3',level:label(),hp:{bg:label(),fill:label(),label:label()},
+    hit:{input:{enabled:true}},originalVisual:{texture:'hero',frame:4,width:22,height:33,tint:0xdfed92},
+    aura:{set(a){this.kind=a;}},selectable:true};
+  const panel={auraTextures:{get(i,kind){assert.equal(kind,'defeated');return {key:'gray'};}}};
+  const set=alive=>CombatPanel.prototype.setFighterAlive.call(panel,fighter,alive);
+  set(true);set(false);set(false);
+  assert.deepEqual(calls,[['gray'],'clearTint']);
+  assert.equal(image.alpha,1);
+  assert.equal(image.width,22);assert.equal(image.height,33);
+  assert.equal(fighter.name.alpha,.92);
+  assert.equal(fighter.aura.kind,null);assert.equal(fighter.selectable,false);
+  assert.equal(fighter.hit.input.enabled,true);
+  set(true);assert.deepEqual(calls.at(-1),['hero',4]);assert.equal(image.tint,0xdfed92);
+});
+test('Wróg ma tylko procent HP, sojusznik zasoby, a własna postać pełne statystyki',()=>{
+  const c=dummy('A'),ally=dummy('Sojusznik'),b=dummy('Wróg',{damage:79,attackSpeed:1.15,armor:12,magicResistance:7,poisonDamage:4,dodge:5});
+  ally.resources={hp:{current:500,max:20000},mana:{current:12,max:80},energy:{current:24,max:90}};
+  b.resources.mana={current:91,max:173};b.resources.energy={current:15,max:150};
+  const f=new GroupFight([c,ally],[b],()=>.99);
+  const area={x:10,y:30,width:610,height:302},slots=arenaLayout(f,area);
+  const tooltip={text:'',width:200,height:144,setText(value){this.text=value;return this;},
+    setPosition(x,y){this.x=x;this.y=y;return this;},setVisible(value){this.visible=value;return this;}};
+  const panel={arena:area,fighterTooltip:tooltip,scene:{combat:f}};
+  const hover=(id,hint)=>{
+    const slot=slots.find(s=>s.id===id);
+    panel.hoveredFighter={id,slot,fullName:f.actor(id).name+' · 25 lvl',motion:{x:slot.x,y:slot.y},targetState:{hint}};
+    CombatPanel.prototype.refreshFighterTooltip.call(panel);
+    return tooltip.text;
+  };
+  b.resources.hp.current=6000;
+  assert.equal(hover('monster','Dostępny cel.'),'Wróg · 25 lvl\nHP: 30%\nDostępny cel.');
+  b.resources.hp.current=0;
+  assert.equal(hover('monster'),'Wróg · 25 lvl\nHP: 0%\nPokonany');
+  assert.ok(tooltip.visible&&tooltip.x-tooltip.width/2>=area.x&&tooltip.y>=area.y);
+  assert.equal(hover('player:2'),'Sojusznik · 25 lvl\n500/20000 HP · 3%\nMana: 12/80\nEnergia: 24/90');
+  assert.match(hover('player'),/Atak fiz.: 100/);
+  assert.ok(combatStatsLines(combatStatsView(f,'player')).length>0);
+});
+
+test('Publiczny pasek HP nie zdradza dokładnego życia ani przez napis, ani przez ułamek skali',()=>{
+  for(const [hp,expected] of [
+    [{current:1,max:20000},1],
+    [{current:12345,max:20000},62],
+    [{current:19999,max:20000},99],
+    [{current:20000,max:20000},100],
+    [{current:0,max:20000},0]
+  ]){
+    assert.deepEqual(healthBarState(hp,'public'),{fraction:expected/100,text:expected+'%',detail:'HP: '+expected+'%'});
+    for(const mode of ['full','compact','vertical']){
+      const label={text:'',width:10,setScale(){return this;},setText(v){this.text=v;return this;}};
+      const scales=[],bar={public:true,mode,vertical:mode==='vertical',labelWidth:50,label,fill:{setScale:(x,y)=>scales.push([x,y])}};
+      CombatPanel.prototype.updateHP(bar,hp);
+      assert.equal(label.text,expected+'%');
+      assert.deepEqual(scales,[mode==='vertical'?[1,expected/100]:[expected/100,1]]);
+    }
+  }
+});
+
+test('Władca ma miejsce na rangę w formacji, zwykłe potwory nie potrzebują dodatkowego wiersza',()=>{
+  const units=Array.from({length:6},(_,i)=>dummy('Wróg '+i));
+  units[0].type='lord';
+  const f=new GroupFight(Array.from({length:6},(_,i)=>dummy('A '+i)),units,()=>.5);
+  for(const area of [{x:180,y:30,width:600,height:420},{x:160,y:30,width:580,height:310}]){
+    const slots=arenaLayout(f,area);
+    const boss=slots.find(s=>s.id==='monster');
+    assert.ok(boss.rankY>boss.nameY);
+    assert.ok(boss.rankY<=boss.feetY-boss.visualH+2);
+    assert.ok(slots.every(s=>s.visualH>0&&s.hitTop>=area.y&&s.hitBottom<=area.y+area.height));
+  }
+});

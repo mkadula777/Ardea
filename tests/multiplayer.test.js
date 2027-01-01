@@ -208,7 +208,7 @@ test('Wspólny wilk: podejście do pojedynku, blokada drugiego gracza, EXP raz, 
   const killed=runUntil(world,()=>!m.active,started+50);
   assert.equal(a.combat.fight.result,'win');assert.equal(a.character.experience,15);assert.equal(b.character.experience,0);
   assert.equal(m.engagedBy,null);assert.equal(world.snapshot(a.id).monsters[0].respawnInMs,60000);
-  assert.equal(world.snapshot(a.id).monsters[0].hp,0);assert.deepEqual(world.snapshot(a.id).monsters,world.snapshot(b.id).monsters);
+  assert.equal(world.snapshot(a.id).monsters[0].hpPercent,0);assert.deepEqual(world.snapshot(a.id).monsters,world.snapshot(b.id).monsters);
   const oldFight=a.combat.id;
   assert.equal(finish(world,a,killed),true);
   assert.equal(world.command(a.id,{type:'combatFinish',fightId:oldFight},killed),false);
@@ -263,7 +263,7 @@ test('Prawdziwy WebSocket: prywatny stan pojedynku, wspólne życie wilka, odrę
   a.send({type:'combatFinish',fightId:first.state.id});
   const closed=await a.take(m=>m.type==='combatState'&&m.state===null);assert.equal(closed.character.experience,15);
   const [sa,sb]=await Promise.all([a.take(m=>m.type==='snapshot'&&m.monsters[0]?.active===false),b.take(m=>m.type==='snapshot'&&m.monsters[0]?.active===false)]);
-  assert.equal(sa.monsters[0].hp,0);assert.equal(sb.monsters[0].hp,0);
+  assert.equal(sa.monsters[0].hpPercent,0);assert.equal(sb.monsters[0].hpPercent,0);
   assert.ok(sa.monsters[0].respawnInMs<=60000);
   wolf.respawnAt=0;
   await Promise.all([a.take(m=>m.type==='snapshot'&&m.seq>sa.seq&&m.monsters[0]?.active===true),b.take(m=>m.type==='snapshot'&&m.seq>sb.seq&&m.monsters[0]?.active===true)]);
@@ -294,15 +294,15 @@ test('Adapter klienta przełącza mapę dopiero po snapshocie serwera i aktualiz
     chatPanel:{setMultiplayerStatus(){},addMessage(){}}};
   const client=Object.assign(Object.create(OnlineScene.prototype),{scene,selfId:'a',seq:-1,self:null,remotes:new Map(),monsterStates:new Map(),hasPosition:false});
   const player={id:'a',nickname:'Gracz 1',x:400,y:300,mapKey:'mapa001',direction:'down',positionVersion:0};
-  const wolf={id:wolfId,mapKey:'mapa001',name:'Wilk',hp:40,maxHp:40,active:true,x:650,y:400,respawnInMs:0};
+  const wolf={id:wolfId,mapKey:'mapa001',name:'Wilk',hpPercent:100,active:true,x:650,y:400,respawnInMs:0};
   client.snapshot({seq:1,players:[player],monsters:[wolf]});
   assert.equal(view.aktywny,true);
-  client.snapshot({seq:2,players:[player],monsters:[{...wolf,active:false,hp:0,respawnInMs:60000}]});
+  client.snapshot({seq:2,players:[player],monsters:[{...wolf,active:false,hpPercent:0,respawnInMs:60000}]});
   assert.equal(view.aktywny,false);assert.equal(view.resources.hp.current,0);
   client.snapshot({seq:3,players:[{...player,mapKey:'mapa002',x:592,y:80,positionVersion:1}],monsters:[]});
   assert.equal(scene.currentMapKey,'mapa002');assert.deepEqual(log.slice(-2),[['mapa002'],['reset',592,80]]);
   client.snapshot({seq:4,players:[{...player,mapKey:'mapa001',x:720,y:1184,positionVersion:2}],monsters:[wolf]});
-  assert.equal(scene.currentMapKey,'mapa001');assert.equal(view.aktywny,true);assert.equal(view.resources.hp.current,40);
+  assert.equal(scene.currentMapKey,'mapa001');assert.equal(view.aktywny,true);assert.equal(view.resources.hp.current,100);
   client.snapshot({seq:3,players:[{...player,mapKey:'mapa002'}],monsters:[]});
   assert.equal(scene.currentMapKey,'mapa001');
 });
@@ -455,15 +455,17 @@ test('Widok walki online korzysta z istniejącej areny i logu, ale nie posiada m
   const world=new WorldSession(twoMaps(),{random:()=>.5}),a=world.join(),m=world.monsters.get(wolfId);
   Object.assign(a,{x:m.x-60,y:m.y});engage(world,a,1000);
   const view=new OnlineFightView(JSON.parse(JSON.stringify(world.combat.packet(a,1000).state)));
-  assert.equal(view.turn,'player');assert.equal(view.actor('monster').resources.hp.current,40);
+  assert.equal(view.turn,'player');assert.equal(view.actor('monster').hpPercent,100);assert.equal(view.hpView('monster').current,100);
+  assert.equal(view.actor('monster').resources,undefined);
   assert.equal(typeof view.attack,'undefined');assert.equal(view.getTarget('player'),'monster');
   assert.equal(arenaLayout(view,{x:0,y:0,width:400,height:300}).length,2);
   assert.equal(view.canUseSkill('player','crush'),false);
   attack(world,a,1000);
   const next=new OnlineFightView(JSON.parse(JSON.stringify(world.combat.packet(a,1000).state)));
-  assert.ok(next.actor('monster').resources.hp.current<40);
+  assert.ok(next.hpView('monster').current<100);
   assert.ok(next.log.every(e=>combatLogLines(e).length>0));
-  assert.equal(view.actor('monster').resources.hp.current,40);
+  assert.equal(view.actor('monster').hpPercent,100);assert.equal(view.hpView('monster').current,100);
+  assert.equal(view.actor('monster').resources,undefined);
 });
 
 test('Łupy z tabeli trafiają wyłącznie do torby zwycięzcy i tylko raz; wilk bez wpisów nic nie daje',()=>{
@@ -634,7 +636,15 @@ test('Porażki nie da się ominąć przez ponowne logowanie ani restart', {timeo
   const restored=await c.take(m=>m.type==='welcome');
   assert.equal(restored.character.resources.hp.current,restored.character.resources.hp.max);
   assert.equal(restored.character.experience,0);
-  assert.equal(app.world.players.get(restored.selfId).combat,null);
+  const recovered=app.world.players.get(restored.selfId);
+  assert.equal(recovered.combat,null);
+  assert.equal(restored.characterVersion,recovered.combatVersion);
+  assert.equal(restored.hasCombat,false);
+  // Po odzyskaniu HP przy logowaniu rewizja może być niezerowa.
+  const equip={type:'inventory',requestId:101,version:restored.characterVersion,action:'activate',
+    ...itemCell(recovered,'iron_sword')};
+  c.send(equip);
+  assert.equal((await c.take(m=>m.type==='inventoryResult'&&m.requestId===101)).ok,true);
 });
 
 test('Ekran logowania wysyła wyłącznie formularz konta, czyści hasło, blokuje klawiaturę gry i przywraca ją po wejściu',async()=>{
@@ -667,4 +677,356 @@ test('Ekran logowania wysyła wyłącznie formularz konta, czyści hasło, bloku
     panel.destroy();assert.equal(panel.root.removed,true);
   }finally{if(previous===undefined)delete globalThis.document;else globalThis.document=previous;
     if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;}
+});
+
+const itemCell=(p,id)=>{
+  for(let page=0;page<p.inventory.pages.length;page++){
+    const index=p.inventory.pages[page].findIndex(e=>e?.id===id);
+    if(index>=0)return {page,index};
+  }
+  throw new Error('Brak przedmiotu '+id);
+};
+let inventoryRequest=0;
+const itemCmd=(p,action,fields={},version=p.combatVersion)=>({
+  type:'inventory',requestId:++inventoryRequest,version,action,...fields
+});
+const itemAct=(world,p,action,fields={},version=p.combatVersion)=>
+  world.inventoryAction(p.id,itemCmd(p,action,fields,version));
+const allItems=p=>{
+  const totals={};
+  for(const entry of [...p.inventory.pages.flat(),...Object.values(p.inventory.equipment)])if(entry)totals[entry.id]=(totals[entry.id]??0)+entry.quantity;
+  return totals;
+};
+
+test('Protokół ekwipunku przyjmuje wyłącznie dozwoloną intencję, wersję i prawidłowe sloty',()=>{
+  const base={type:'inventory',requestId:1,version:0};
+  const parse=cmd=>parseCommand(JSON.stringify({...base,...cmd}));
+  assert.deepEqual(parse({action:'activate',page:0,index:3,id:'legendary',quantity:500,hp:10000,playerId:'inna'}),
+    {...base,action:'activate',page:0,index:3});
+  assert.deepEqual(parse({action:'unequip',key:'weaponRight',toPage:1,toIndex:35}),{...base,action:'unequip',key:'weaponRight',toPage:1,toIndex:35});
+  for(const bad of [{action:'activate',page:2,index:0},{action:'activate',page:0,index:36},
+    {action:'move',page:0,index:1,toPage:0,toIndex:-1},{action:'moveToPage',page:0,index:0,toPage:9},
+    {action:'unequip',key:'__proto__'},{action:'unequip',key:'helmet',toPage:0},
+    {action:'add',id:'iron_sword',quantity:9},{action:'activate',page:0,index:0,version:-1},
+    {action:'activate',page:0,index:0,requestId:'1'},{action:'activate',page:0,index:1.5}]){
+    assert.equal(parse(bad),null);
+  }
+});
+test('Ekwipunek serwera: wymagania profesji/poziomu, zakładanie, przenoszenie, zdejmowanie i brak duplikacji',async()=>{
+  const {default:PlayerStats}=await import('../src/player/PlayerStats.js');
+  const world=new WorldSession(twoMaps(),{random:()=>.5}),a=world.join(),b=world.join();
+  const original=allItems(a),beforeStats=PlayerStats.getStats(a.character);
+  const sword=itemCell(a,'iron_sword'),wrong=itemCell(a,'novice_wand'),tooHigh=itemCell(a,'hatchet');
+  assert.equal(itemAct(world,a,'activate',wrong).ok,false);
+  assert.equal(itemAct(world,a,'activate',tooHigh).ok,false);
+  const version=a.combatVersion;assert.equal(version,0);
+  assert.equal(itemAct(world,a,'activate',sword).ok,true);
+  assert.equal(a.character.equipment.weaponRight.id,'iron_sword');
+  assert.ok(PlayerStats.getStats(a.character).physicalDamage>beforeStats.physicalDamage);
+  assert.equal(a.inventory.at(sword.page,sword.index),null);
+  assert.equal(itemAct(world,a,'activate',sword,version).stale,true);
+  assert.equal(b.character.equipment.weaponRight,null);
+  const helmet=itemCell(a,'iron_cap');
+  assert.equal(itemAct(world,a,'moveToPage',{...helmet,toPage:1}).ok,true);
+  const moved=itemCell(a,'iron_cap');assert.equal(moved.page,1);
+  assert.equal(itemAct(world,a,'move',{...moved,toPage:1,toIndex:35}).ok,true);
+  assert.equal(a.inventory.at(1,35).id,'iron_cap');
+  assert.equal(itemAct(world,a,'activate',{page:1,index:35}).ok,true);
+  assert.equal(a.character.equipment.helmet.id,'iron_cap');
+  const occupied=itemCell(a,'health_small');
+  assert.equal(itemAct(world,a,'unequip',{key:'helmet',toPage:occupied.page,toIndex:occupied.index}).ok,false);
+  assert.equal(itemAct(world,a,'unequip',{key:'helmet',toPage:1,toIndex:35}).ok,true);
+  assert.equal(a.inventory.at(1,35).id,'iron_cap');assert.equal(a.character.equipment.helmet,null);
+  const hp=a.character.resources.hp.current;
+  assert.equal(itemAct(world,a,'activate',itemCell(a,'leather_vest')).ok,true);
+  assert.equal(a.character.resources.hp.current,hp);
+  assert.ok(a.character.resources.hp.max>hp);
+  assert.deepEqual(allItems(a),original);
+  // Silnik następnej walki otrzymuje wynik wyposażenia serwera.
+  const m=world.monsters.get(wolfId);Object.assign(a,{x:m.x-60,y:m.y});engage(world,a,1000);
+  assert.equal(a.combat.fight.stats('player').physicalDamage,PlayerStats.getStats(a.character).physicalDamage);
+  assert.equal(itemAct(world,a,'unequip',{key:'weaponRight'}).ok,false);
+  assert.equal(a.character.equipment.weaponRight.id,'iron_sword');
+});
+test('Mikstury: HP i ilość wyłącznie z serwera, stary pakiet nie zużywa drugiej, walka blokuje użycie',()=>{
+  const world=new WorldSession(twoMaps(),{random:()=>.5}),p=world.join(),m=world.monsters.get(wolfId);
+  const cell=itemCell(p,'health_small'),initial=p.inventory.at(cell.page,cell.index).quantity;
+  p.character.resources.hp.current=70;
+  const command=itemCmd(p,'activate',cell);
+  assert.equal(world.inventoryAction(p.id,command).ok,true);
+  assert.equal(p.character.resources.hp.current,100);
+  assert.equal(p.inventory.at(cell.page,cell.index).quantity,initial-1);
+  assert.equal(world.inventoryAction(p.id,command).stale,true);
+  assert.equal(p.inventory.at(cell.page,cell.index).quantity,initial-1);
+  assert.equal(itemAct(world,p,'activate',cell).ok,true);
+  assert.equal(p.character.resources.hp.current,p.character.resources.hp.max);
+  assert.equal(itemAct(world,p,'activate',cell).ok,false);
+  assert.equal(p.inventory.at(cell.page,cell.index).quantity,initial-2);
+  Object.assign(p,{x:m.x-60,y:m.y});engage(world,p,1000);
+  p.character.resources.hp.current=1;
+  assert.equal(itemAct(world,p,'activate',cell).ok,false);
+  assert.equal(p.character.resources.hp.current,1);
+  auto(world,p,1000);const lost=runUntil(world,()=>p.combat.fight.result==='loss',1050);
+  finish(world,p,lost);
+  assert.equal(itemAct(world,p,'activate',cell).ok,false);
+  assert.equal(p.inventory.at(cell.page,cell.index).quantity,initial-2);
+});
+test('WebSocket i SQLite: ekwipunek jest prywatny, zatwierdzenie następuje po zapisie, restart go zachowuje', {timeout:15000},async t=>{
+  const {mkdtempSync,rmSync}=await import('node:fs');
+  const {join}=await import('node:path');const {tmpdir}=await import('node:os');
+  const {DatabaseSync}=await import('node:sqlite');
+  const dir=mkdtempSync(join(tmpdir(),'ardea-inventory-')),dbPath=join(dir,'test.sqlite');
+  let app;
+  t.after(async()=>{if(app)await app.close();rmSync(dir,{recursive:true,force:true});});
+  const start=async()=>{
+    app=startMultiplayer({dbPath,maps:twoMaps(),port:0,random:()=>.5});
+    await once(app.server,'listening');return 'ws://127.0.0.1:'+app.server.address().port+SOCKET_PATH;
+  };
+  let url=await start();
+  const details=registration(),a=connect(url,details),b=connect(url);
+  const [wa,wb]=await Promise.all([a.take(m=>m.type==='welcome'),b.take(m=>m.type==='welcome')]);
+  const p=app.world.players.get(wa.selfId),other=app.world.players.get(wb.selfId),otherState=JSON.stringify(other.character);
+  const cmd=itemCmd(p,'activate',itemCell(p,'iron_sword'));
+  a.send({...cmd,playerId:wb.selfId,physicalDamage:999999,quantity:999});
+  const equipped=await a.take(m=>m.type==='inventoryResult'&&m.requestId===cmd.requestId);
+  assert.equal(equipped.ok,true);assert.equal(equipped.character.equipment.weaponRight.id,'iron_sword');
+  assert.equal(equipped.version,1);assert.equal(equipped.character.id,wa.selfId);
+  const probe=new DatabaseSync(dbPath,{readOnly:true});
+  try{
+    const row=probe.prepare('SELECT state_json FROM characters WHERE id=?').get(wa.selfId);
+    assert.deepEqual(JSON.parse(row.state_json),equipped.character);
+  }finally{probe.close();}
+  a.send(cmd);
+  const replay=await a.take(m=>m.type==='inventoryResult'&&m.requestId===cmd.requestId);
+  assert.equal(replay.ok,false);assert.match(replay.message,/zmienił/);
+  assert.equal(JSON.stringify(other.character),otherState);
+  await assert.rejects(b.take(m=>m.type==='inventoryResult'||m.type==='combatState',200),/Nie otrzymano/);
+  const move=itemCmd(p,'moveToPage',{...itemCell(p,'health_small'),toPage:1});
+  a.send(move);const moved=await a.take(m=>m.type==='inventoryResult'&&m.requestId===move.requestId);
+  assert.equal(moved.ok,true);assert.equal(itemCell(p,'health_small').page,1);
+  p.character.resources.hp.current=70;
+  const use=itemCmd(p,'activate',itemCell(p,'health_small'));
+  a.send(use);const used=await a.take(m=>m.type==='inventoryResult'&&m.requestId===use.requestId);
+  assert.equal(used.ok,true);assert.equal(used.character.resources.hp.current,100);
+  const final=used.character;
+  a.send({type:'logout'});await a.take(m=>m.type==='loggedOut');
+  await app.close();a.ws.terminate();b.ws.terminate();
+  url=await start();const c=connect(url,{type:'login',login:details.login,password:details.password});
+  t.after(()=>c.ws.terminate());
+  const restored=await c.take(m=>m.type==='welcome');assert.deepEqual(restored.character,final);
+  assert.equal(restored.characterVersion,0);
+  const p2=app.world.players.get(restored.selfId);
+  const unequip=itemCmd(p2,'unequip',{key:'weaponRight'});
+  c.send(unequip);
+  assert.equal((await c.take(m=>m.type==='inventoryResult'&&m.requestId===unequip.requestId)).ok,true);
+});
+test('Panel online wysyła intencję bez optymistycznego mutowania danych; potwierdzenie aktualizuje pojedynczy model',async()=>{
+  const {default:OnlineScene}=await import('../src/multiplayer/OnlineScene.js');
+  const {default:ItemPanel}=await import('../src/ui/ItemPanel.js');
+  const world=new WorldSession(twoMaps()),p=world.join();
+  const before=JSON.parse(JSON.stringify(p.character)),sent=[],notices=[];
+  const scene={multiplayerMode:true,combatPanel:null,postacGracza:before,
+    itemPanel:{status:r=>notices.push(r.message)}};
+  const online=Object.assign(Object.create(OnlineScene.prototype),{
+    scene,net:{ready:true,send(cmd){sent.push(cmd);return true;}},selfId:p.id,hasPosition:true,combatVersion:0,inventorySerial:0,
+    inventoryPending:null,applyCharacter(character){scene.postacGracza=character;}
+  });
+  scene.onlineScene=online;
+  const panel=Object.assign(Object.create(ItemPanel.prototype),{
+    scene,model:{activate(){assert.fail('Online nie wolno mutować lokalnej torby.');}},
+    status:r=>notices.push(r.message)
+  });
+  const sword=itemCell(p,'iron_sword');
+  panel.perform('activate',sword);
+  assert.equal(scene.postacGracza.equipment.weaponRight,null);
+  assert.equal(online.canInventoryAct(),false);assert.equal(sent[0].version,0);
+  assert.equal(online.inventoryAction('activate',sword),false);
+  assert.equal(world.inventoryAction(p.id,sent[0]).ok,true);
+  online.applyInventoryResult({requestId:sent[0].requestId,ok:true,version:p.combatVersion,
+    character:JSON.parse(JSON.stringify(p.character)),message:'Założono.'});
+  assert.equal(scene.postacGracza.equipment.weaponRight.id,'iron_sword');
+  assert.equal(online.combatVersion,1);assert.equal(online.canInventoryAct(),true);
+  assert.equal(notices.at(-1),'Założono.');
+  online.applyInventoryResult({requestId:sent[0].requestId,ok:true,version:0,character:before,message:'Stare'});
+  assert.equal(scene.postacGracza.equipment.weaponRight.id,'iron_sword');
+});
+
+test('Wybrana umiejętność online: adapter wysyła jej ID, ale nie wysyła ataku przy braku zasobu',async()=>{
+  const {default:OnlineScene}=await import('../src/multiplayer/OnlineScene.js');
+  const sent=[],f={id:'fight',turn:'player',turns:4,auto:false,result:null,isStunned:()=>false,canUseSkill:()=>true};
+  const adapter=Object.assign(Object.create(OnlineScene.prototype),{
+    scene:{combat:f,time:{now:500},combatStepAt:100,combatWindow:{deadline:900}},
+    net:{send:msg=>{sent.push(msg);return true;}}
+  });
+  assert.equal(adapter.attack('fireball'),true);
+  assert.deepEqual(sent,[{type:'combatAttack',fightId:'fight',turn:4,skillId:'fireball'}]);
+  f.canUseSkill=()=>false;
+  assert.equal(adapter.attack('fireball'),false);
+  assert.equal(sent.length,1);
+  assert.equal(adapter.attack(null),true);
+  assert.equal(sent.at(-1).skillId,null);
+});
+
+test('Serwer przekazuje dostępne cele i plan prowokacji, klient tylko pokazuje aurę',async()=>{
+  const {default:OnlineFightView}=await import('../src/multiplayer/OnlineFightView.js');
+  const {combatTargetState}=await import('../src/ui/CombatTargets.js');
+  const {learnSkill}=await import('../src/skills/SkillSystem.js');
+  const world=new WorldSession(twoMaps(),{random:()=>.5}),a=world.join(),m=world.monsters.get(wolfId);
+  const {character,inventory}=createCharacterState({id:a.id,nickname:a.nickname,profession:'wojownik',level:25});
+  assert.ok(learnSkill(character,'taunt'));
+  a.character=character;a.inventory=inventory;
+  Object.assign(a,{x:m.x-60,y:m.y});engage(world,a,1000);
+  const view=new OnlineFightView(JSON.parse(JSON.stringify(world.combat.packet(a,1000).state)));
+  assert.deepEqual(view.playerReachableTargets,['monster']);
+  assert.deepEqual(view.targetPlan('player','taunt').candidates,['monster']);
+  assert.equal(combatTargetState(view,'monster',{selectedSkill:'taunt'}).aura,'available');
+  assert.equal(typeof view.attack,'undefined');
+});
+
+test('Migawka online nie przesyła dokładnego HP ani statystyk wroga, również po śmierci',async()=>{
+  const {default:OnlineFightView}=await import('../src/multiplayer/OnlineFightView.js');
+  const world=new WorldSession(twoMaps(),{random:()=>.5}),a=world.join(),m=world.monsters.get(wolfId);
+  Object.assign(a,{x:m.x-60,y:m.y});engage(world,a,1000);
+  const read=()=>JSON.parse(JSON.stringify(world.combat.packet(a,1000).state));
+  const packet=read(),view=new OnlineFightView(packet),enemy=packet.actors.monster;
+  assert.equal(enemy.hpPercent,100);
+  assert.ok(Object.keys(enemy).every(k=>['nickname','name','level','texture','frame','tint','facing','hpPercent'].includes(k)));
+  assert.equal(view.stats('monster'),null);
+  assert.equal(view.stats('player').armor,a.combat.fight.stats('player').armor);
+  assert.deepEqual(packet.actors.player.resources.hp,a.character.resources.hp);
+  const mapMonster=JSON.parse(JSON.stringify(world.snapshot(a.id).monsters[0]));
+  assert.equal(mapMonster.hpPercent,100);
+  assert.ok(!('hp' in mapMonster)&&!('maxHp' in mapMonster));
+  a.combat.fight.actor('monster').resources.hp.current=1;
+  assert.ok(new OnlineFightView(read()).isAlive('monster'));
+  a.combat.fight.actor('monster').resources.hp.current=0;
+  a.combat.fight.checkResult();
+  const dead=new OnlineFightView(read());
+  assert.equal(dead.isAlive('monster'),false);assert.equal(dead.stats('monster'),null);
+  assert.equal(dead.actor('monster').hpPercent,0);
+  assert.equal(dead.actor('monster').resources,undefined);
+});
+
+test('Projekcja uczestnika zależy od drużyny odbiorcy: własne statystyki, zasoby sojusznika, procent wroga',async()=>{
+  const {GroupFight}=await import('../src/combat/CombatEngine.js');
+  const {combatActorView}=await import('../server/WorldCombat.js');
+  const {default:PlayerStats}=await import('../src/player/PlayerStats.js');
+  const mk=(name)=>PlayerStats.createCharacter(name,'wojownik');
+  const a=mk('A'),b=mk('B'),c=mk('C'),d=mk('D');
+  b.resources.hp={current:137,max:543};b.resources.mana={current:37,max:95};b.resources.energy={current:12,max:100};
+  const fight=new GroupFight([a,b],[c,d],()=>.5);
+  const read=(id,viewer)=>JSON.parse(JSON.stringify(combatActorView(fight,id,viewer)));
+  assert.deepEqual(read('player:2','player').resources,b.resources);
+  assert.equal(read('player:2','player').combatStats,undefined);
+  assert.equal(read('player:2','monster').hpPercent,25);
+  assert.equal(read('player:2','monster').resources,undefined);
+  assert.equal(read('player:2','monster').combatStats,undefined);
+  assert.ok(read('player:2','player:2').combatStats);
+  assert.ok(read('monster','monster').combatStats);
+  assert.equal(read('monster','player').combatStats,undefined);
+});
+
+test('Pełne torby: łup czeka dokładnie 20 s, klik końca walki nie omija kolejki, uwolnienie miejsca przyznaje raz',()=>{
+  const world=new WorldSession(twoMaps(),{random:()=>.5}),p=world.join(),m=world.monsters.get(wolfId);
+  while(p.inventory.freeSlots())assert.ok(p.inventory.add('iron_cap').ok);
+  Object.assign(p,{x:m.x-60,y:m.y});engage(world,p,1000);
+  p.combat.fight.actor('monster').loot=[{id:'wood_charm',quantity:1,chance:100}];
+  const count=()=>p.inventory.pages.flat().filter(e=>e?.id==='wood_charm').length;
+  const before=count();
+  auto(world,p,1000);const won=runUntil(world,()=>p.combat.fight.result==='win',1050);
+  const c=p.combat,deadline=p.lootDelivery.deadline;
+  assert.equal(deadline-won,20000);
+  assert.deepEqual(c.loot,[]);assert.equal(count(),before);assert.equal(p.inventory.freeSlots(),0);
+  assert.equal(world.combat.packet(p,won).lootView.pending.length,1);
+  assert.equal(finish(world,p,won),false);
+  assert.ok(p.character.pendingLoot);
+  assert.equal(itemAct(world,p,'activate',itemCell(p,'health_small')).ok,false);
+  world.tick(deadline-1);assert.equal(p.lootDelivery.pending.length,1);
+  const cmd=itemCmd(p,'destroy',itemCell(p,'iron_cap'));
+  assert.ok(world.inventoryAction(p.id,cmd).ok);
+  assert.equal(p.lootDelivery.pending.length,0);assert.equal(count(),before+1);
+  assert.equal(p.character.pendingLoot,undefined);
+  assert.equal(world.inventoryAction(p.id,cmd).stale,true);
+  world.tick(deadline+100);assert.equal(count(),before+1);
+  assert.equal(c.fight.log.filter(e=>e.effect==='loot').length,1);
+  assert.equal(finish(world,p,deadline+100),true);
+});
+
+test('Po terminie łup przepada, nie trafia na ziemię ani do bazy; restart zachowuje pozostały czas',()=>{
+  let wall=100000;
+  const world=new WorldSession(twoMaps(),{random:()=>.5,wallClock:()=>wall}),p=world.join(),m=world.monsters.get(wolfId);
+  while(p.inventory.freeSlots())p.inventory.add('iron_cap');
+  Object.assign(p,{x:m.x-60,y:m.y});engage(world,p,1000);
+  p.combat.fight.actor('monster').loot=[{id:'wood_charm',quantity:1,chance:100}];
+  auto(world,p,1000);runUntil(world,()=>p.combat.fight.result==='win',1050);
+  const record={character:JSON.parse(JSON.stringify(p.character)),mapKey:p.mapKey,x:p.x,y:p.y};
+  const before=p.inventory.pages.flat().filter(e=>e?.id==='wood_charm').length;
+  world.leave(p.id);wall+=15000;
+  const resumed=new WorldSession(twoMaps(),{random:()=>.5,wallClock:()=>wall}),q=resumed.join(record,250);
+  assert.equal(q.lootDelivery.deadline,5250);
+  assert.equal(resumed.combat.packet(q,250).lootView.remainingMs,5000);
+  resumed.tick(5249);assert.equal(q.lootDelivery.pending.length,1);
+  resumed.tick(5250);assert.equal(q.lootDelivery.pending.length,0);
+  assert.equal(q.lootDelivery.lost.length,1);assert.equal(q.character.pendingLoot,undefined);
+  assert.ok(itemAct(resumed,q,'destroy',itemCell(q,'iron_cap')).ok);
+  assert.equal(q.inventory.pages.flat().filter(e=>e?.id==='wood_charm').length,before);
+  assert.equal(resumed.groundDrops.size,0);
+});
+
+test('Wyrzucenie podczas oczekującego łupu zwalnia slot; przedmiot na mapie podniesie tylko jeden bliski gracz',()=>{
+  const world=new WorldSession(twoMaps(),{random:()=>.5}),p=world.join(),b=world.join(),q=world.join(),m=world.monsters.get(wolfId);
+  while(p.inventory.freeSlots())p.inventory.add('iron_cap');
+  Object.assign(p,{x:m.x-60,y:m.y});engage(world,p,1000);
+  p.combat.fight.actor('monster').loot=[{id:'wood_pendant',quantity:1,chance:100}];
+  auto(world,p,1000);const won=runUntil(world,()=>p.combat.fight.result==='win',1050);
+  const cmd=itemCmd(p,'drop',itemCell(p,'iron_cap'));
+  assert.ok(world.inventoryAction(p.id,cmd).ok);
+  assert.equal(p.lootDelivery.pending.length,0);
+  const [ground]=world.snapshot(b.id).groundDrops;
+  assert.equal(ground.itemId,'iron_cap');
+  assert.equal(itemAct(world,b,'pickup',{dropId:ground.id}).ok,false);
+  Object.assign(b,{x:ground.x,y:ground.y-12});Object.assign(q,{x:ground.x,y:ground.y-12});
+  assert.ok(itemAct(world,b,'pickup',{dropId:ground.id}).ok);
+  assert.equal(itemAct(world,q,'pickup',{dropId:ground.id}).ok,false);
+  assert.equal(world.groundDrops.size,0);assert.equal(finish(world,p,won+1),true);
+  assert.ok(itemAct(world,p,'drop',itemCell(p,'iron_cap')).ok);
+  world.tick(world.now+120000);assert.equal(world.groundDrops.size,0);
+});
+
+test('WebSocket: zwolnienie torby wysyła nowy stan walki razem z zapisanym ekwipunkiem', {timeout:10000},async t=>{
+  const app=startMultiplayer({dbPath:':memory:',maps:twoMaps(),port:0,random:()=>.5});
+  t.after(()=>app.close());await once(app.server,'listening');
+  const url='ws://127.0.0.1:'+app.server.address().port+SOCKET_PATH,a=connect(url);
+  t.after(()=>a.ws.terminate());
+  const welcome=await a.take(m=>m.type==='welcome'),p=app.world.players.get(welcome.selfId),wolf=app.world.monsters.get(wolfId);
+  while(p.inventory.freeSlots())p.inventory.add('iron_cap');
+  Object.assign(p,{x:wolf.x-60,y:wolf.y});
+  a.send({type:'engageMonster',id:wolfId});
+  const first=await a.take(m=>m.type==='combatState'&&m.state?.phase==='fight');
+  p.combat.fight.actor('monster').loot=[{id:'wood_charm',quantity:1,chance:100}];
+  a.send({type:'combatAuto',fightId:first.state.id,enabled:true});
+  const win=await a.take(m=>m.type==='combatState'&&m.state?.result==='win');
+  assert.equal(win.lootView.pending.length,1);
+  const cell=itemCell(p,'iron_cap');
+  a.send({type:'inventory',action:'destroy',requestId:997,version:win.version,...cell});
+  const result=await a.take(m=>m.type==='inventoryResult'&&m.requestId===997);
+  assert.ok(result.ok);assert.equal(result.combatState.lootView.pending.length,0);
+  assert.deepEqual(result.combatState.lootView.awarded,[{id:'wood_charm',quantity:1}]);
+  assert.equal(result.combatState.version,result.version);
+  assert.ok(result.combatState.state.log.some(e=>e.effect==='loot'));
+  assert.equal(result.character.pendingLoot,undefined);
+});
+
+test('Wycofanie niezapisanego wyrzucenia/podniesienia przywraca torbę i mapę',()=>{
+  const world=new WorldSession(twoMaps()),a=world.join(),b=world.join();
+  const cell=itemCell(a,'iron_cap'),old=structuredClone(a.character.inventory);
+  const rollback=world.inventoryCheckpoint(a);
+  assert.ok(itemAct(world,a,'drop',cell).ok);
+  rollback();
+  assert.deepEqual(a.character.inventory,old);assert.equal(world.groundDrops.size,0);
+  assert.ok(itemAct(world,a,'drop',cell).ok);
+  const [ground]=world.groundDrops.values();Object.assign(b,{x:ground.x,y:ground.y-12});
+  const oldB=structuredClone(b.character.inventory),rollbackPickup=world.inventoryCheckpoint(b);
+  assert.ok(itemAct(world,b,'pickup',{dropId:ground.id}).ok);
+  rollbackPickup();assert.deepEqual(b.character.inventory,oldB);assert.equal(world.groundDrops.size,1);
 });

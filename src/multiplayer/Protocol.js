@@ -1,5 +1,6 @@
 // Wspólny kontrakt wiadomości. Klient przesyła intencje, nigdy własny stan.
-export const PROTOCOL_VERSION=5;
+import {parseInventoryCommand} from './InventoryProtocol.js';
+export const PROTOCOL_VERSION=7;
 export const CHAT_HISTORY_MS=10*60*1000;
 export const CHAT_HISTORY_LIMIT=200;
 export const SOCKET_PATH='/ardea-ws';
@@ -20,6 +21,7 @@ export function parseCommand(raw){
     case 'go':return Number.isFinite(x.x)&&Number.isFinite(x.y)&&Math.abs(x.x)<=1e6&&Math.abs(x.y)<=1e6?{type:'go',x:x.x,y:x.y}:null;
     case 'stop':return {type:'stop'};
     case 'logout':return {type:'logout'};
+    case 'inventory':return parseInventoryCommand(x);
     case 'engageMonster':return typeof x.id==='string'&&x.id.length>0&&x.id.length<=100?{type:'engageMonster',id:x.id}:null;
     case 'combatAttack':{
       if(typeof x.fightId!=='string'||x.fightId.length!==36||!Number.isSafeInteger(x.turn)||x.turn<0||

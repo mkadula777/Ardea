@@ -6,6 +6,7 @@ import CombatPanel from '../ui/CombatPanel.js';
 import { GroupFight, TurnFight } from './CombatEngine.js';
 import { createTestEnemies, createTestAllies, testGroupSize, testAlliesSize } from './TestGroup.js';
 import { turnWindow, selectionWindow, addSelection } from './TurnClock.js';
+import { sampleLoot } from '../ui/LootPanel.js';
 import { runAutoBatch } from './AutoFight.js';
 export { TurnFight } from './CombatEngine.js';
 
@@ -25,7 +26,7 @@ const CombatManager = {
   },
 
   podejdzDoPotwora(potwor) {
-    if (this.combatPanel || !potwor?.aktywny || !potwor.obiekt?.body?.enable) return;
+    if (this.combatPanel || this.lootPanel?.blocking || !potwor?.aktywny || !potwor.obiekt?.body?.enable) return;
     this.sterowanieReczne = false;
     this.zatrzymajRuch();
     this.celPotwora = null;
@@ -46,12 +47,13 @@ const CombatManager = {
   },
 
   rozpocznijWalke(potwor) {
-    if (this.combatPanel || !this.graczBliskoPotwora(potwor) ||
+    if (this.combatPanel || this.lootPanel?.blocking || !this.graczBliskoPotwora(potwor) ||
         !PlayerStats.isAlive(this.postacGracza)) return;
     this.zatrzymajRuch();
     this.celPotwora = null;
     this.sterowanieReczne = false;
     const params=new URLSearchParams(window.location.search);
+    this.lootPanel?.setView(null);
     const groupSize=testGroupSize(params,this.skillTestLevel);
     if(groupSize){
       const meleeOnly=params.get('testMelee')==='1';
@@ -59,6 +61,7 @@ const CombatManager = {
       this.combat=new GroupFight([this.postacGracza,...createTestAllies(this.skillTestLevel,testAlliesSize(params,groupSize),options)],
         createTestEnemies(this.skillTestLevel,groupSize,options));
       this.combat.testGroup=true;
+      if(potwor.type&&potwor.type!=='normal')this.combat.actor('monster').type=potwor.type;
       // Tryb stresowy tylko dla dewelopera: podgląd pełnej areny po podejściu.
       if(meleeOnly&&params.get('testAdvanced')==='1'){
         for(const id of this.combat.tieOrder)if(this.combat.mode(id).range==='melee')this.combat.approaches[id]=1;
@@ -142,13 +145,17 @@ const CombatManager = {
     if (fight.result === 'win') {
       if(fight.testGroup){
         this.combatReward=0;
-        fight.log.push({type:'system',text:'Zwycięstwo testowe — bez EXP i łupów.'});
+        fight.log.push({type:'system',text:'Zwycięstwo testowe — bez EXP i łupów produkcyjnych.'});
       }else{
         this.combatReward=fight.actor('monster').experience;
         PlayerStats.addExperience(this.postacGracza,this.combatReward);
         this.usmiercPotwora(this.combatWorldMonster);
         fight.log.push({type:'system',text:'Zwycięstwo! +'+this.combatReward+' EXP'});
       }
+      const sample=import.meta.env?.DEV?sampleLoot(new URLSearchParams(window.location.search).get('testLoot')):[];
+      if(sample.length||!fight.testGroup)this.lootPanel?.startLocal(fight,{
+        sample,rank:this.combatWorldMonster?.type??'normal',participants:fight.teams.player});
+
     } else if (fight.result === 'loss') {
       fight.log.push({type:'system',text:fight.testGroup?'Porażka testowa — zakończ walkę.':'Porażka — odrodzenie w bazie.'});
     }
@@ -222,12 +229,13 @@ const CombatManager = {
   zakonczWalke() {
     if(this.multiplayerMode)return this.onlineScene?.finishCombat();
     const result=this.combat?.result;
-    if(!result)return;
+    if(!result||this.lootPanel?.blocking)return;
     const test=Boolean(this.combat.testGroup);
     if(result==='loss'&&!test){
       const hp=this.combat.actor('monster').resources.hp;
       hp.current=hp.max;
     }
+    this.lootPanel?.setView(null);
     this.combat=null;
     this.autoResume=null;
     this.combatSelection=null;
@@ -262,6 +270,7 @@ const CombatManager = {
     else this.wilk.disableInteractive();
     this.wilk.body.enable = visible;
     this.nazwaWilka.setVisible(visible);
+    for(const label of this.etykietyRangi??[])label.setVisible(visible&&Boolean(label.text));
     this.ramkaWilka.setVisible(visible);
   },
 

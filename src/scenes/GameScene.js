@@ -12,6 +12,9 @@ import GraphicsSettings from '../ui/GraphicsSettings.js';
 import ChatPanel from '../ui/ChatPanel.js';
 import MapPanel from '../ui/MapPanel.js';
 import ItemPanel from '../ui/ItemPanel.js';
+import LootPanel,{sampleLoot} from '../ui/LootPanel.js';
+import GroundDropView from '../ui/GroundDropView.js';
+import {MONSTER_RANKS,monsterLabels} from '../monsters/MonsterRanks.js';
 import SkillPanel from '../ui/SkillPanel.js';
 import { ITEM_LIST } from '../items/ItemCatalog.js';
 import { attachTilesets } from '../world/MapCatalog.js';
@@ -191,6 +194,12 @@ class GameScene extends Phaser.Scene {
 
     // Każdy potwór posiada własną instancję statystyk i zasobów.
     const daneWilka = MonsterData.createMonster('wilk');
+    const lootParams=new URLSearchParams(window.location.search);
+    if(!this.multiplayerMode&&import.meta.env.DEV){
+      const rank=lootParams.get('testRank');
+      if(Object.hasOwn(MONSTER_RANKS,rank??''))daneWilka.type=rank;
+      daneWilka.grouped=Boolean(this.skillTestLevel&&Number(lootParams.get('testGroup'))>=2&&lootParams.get('testMob')==='1');
+    }
 
     this.wilk = this.physics.add.sprite(WOLF_SPAWN.x, WOLF_SPAWN.y, daneWilka.texture);
 
@@ -231,6 +240,9 @@ class GameScene extends Phaser.Scene {
     this.nazwaWilka.setFontFamily('Arial, sans-serif').setResolution(2).setOrigin(0.5, 1);
     Theme.track(this.nazwaWilka);
 
+    this.etykietyRangi=Array.from({length:2},()=>this.add.text(0,0,'',{
+      fontFamily:'Arial, sans-serif',fontSize:'11px',fontStyle:'bold',padding:{x:4,y:1}
+    }).setResolution(2).setOrigin(.5,1).setVisible(false));
     this.ramkaWilka = this.add.graphics();
     this.rysujRamkeWilka();
 
@@ -240,6 +252,7 @@ class GameScene extends Phaser.Scene {
 
     this.ignorujKamerePanelu(this.ramkaWilka);
     this.ignorujKamerePanelu(this.nazwaWilka);
+    for(const label of this.etykietyRangi)this.ignorujKamerePanelu(label);
 
     this.dodajKolizjeGraczaZMapa();
     this.physics.add.collider(this.player, this.wilk);
@@ -256,7 +269,7 @@ class GameScene extends Phaser.Scene {
     this.starzec.setInteractive({ useHandCursor: true });
 
     this.starzec.on('pointerdown', () => {
-      if (this.multiplayerMode || this.skillPanelOpen || this.inventoryBusy || this.worldMapOpen || this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
+      if (this.multiplayerMode || this.lootPanel?.blocking || this.skillPanelOpen || this.inventoryBusy || this.worldMapOpen || this.chatTyping || this.combatPanel || this.dialogOpen || this.menuNPC || this.journalOpen || this.ustawieniaOtwarte) return;
 
       this.celPotwora = null;
       this.sterowanieReczne = false;
@@ -305,6 +318,29 @@ class GameScene extends Phaser.Scene {
     this.chatPanel = new ChatPanel(this);
     this.mapPanel = new MapPanel(this,this.chatPanel.root);
     this.itemPanel = new ItemPanel(this,this.chatPanel.root);
+    this.lootPanel = new LootPanel(this,this.chatPanel.root);
+    this.localGroundDrops=[];
+    this.dropLocalItem=entry=>{
+      this.localGroundDrops.push({id:'local-'+crypto.randomUUID(),mapKey:this.currentMapKey,x:this.player.x,y:this.player.y+12,itemId:entry.id,quantity:entry.quantity,expiresAt:Date.now()+120000});
+    };
+    this.groundDropView=new GroundDropView(this,entry=>{
+      if(this.multiplayerMode){this.onlineScene?.inventoryAction('pickup',{dropId:entry.id});return;}
+      if(Math.hypot(entry.x-this.player.x,entry.y-this.player.y)>76){this.itemPanel.status({ok:false,message:'Podejdź do przedmiotu.'});return;}
+      const result=this.inventorySystem.add(entry.itemId,entry.quantity);
+      if(result.ok){this.localGroundDrops=this.localGroundDrops.filter(e=>e.id!==entry.id);this.odswiezPanelPostaci();}
+      else this.itemPanel.status(result);
+    });
+    if(!this.multiplayerMode&&import.meta.env.DEV&&sampleLoot(lootParams.get('testLoot')).length){
+      if(lootParams.get('testLootFull')==='1'){
+        while(this.inventorySystem.freeSlots()>0)this.inventorySystem.add('iron_cap');
+        this.odswiezPanelPostaci();
+      }
+      if(lootParams.get('testLootPreview')==='1'){
+        const count=Math.max(1,Math.min(6,Number(lootParams.get('testLootTeam'))||1));
+        this.lootPanel.startLocal(null,{sample:sampleLoot(lootParams.get('testLoot')),
+          rank:daneWilka.type,participants:['player',...Array.from({length:count-1},(_,i)=>'player:'+(i+2))]});
+      }
+    }
     this.skillPanel = new SkillPanel(this,this.chatPanel.root);
     if(this.multiplayerMode)this.onlineScene=new OnlineScene(this);
     if(this.skillTestLevel && new URLSearchParams(window.location.search).get('testMob')==='1'){
@@ -867,11 +903,17 @@ class GameScene extends Phaser.Scene {
     this.ramkaWilka.fillStyle(Theme.color(0x211a12), 0.93);
     this.ramkaWilka.lineStyle(1, Theme.color(0xc6a45c), 0.75);
 
-    const x = this.wilk.x - this.nazwaWilka.width / 2 - 4;
-    this.nazwaWilka.setPosition(this.wilk.x, this.wilk.y - 26);
-    const y = this.nazwaWilka.y - this.nazwaWilka.height - 2;
-    const width = this.nazwaWilka.width + 8;
-    const height = this.nazwaWilka.height + 4;
+    const monster=this.potwory.find(p=>p.obiekt===this.wilk);
+    const labels=monsterLabels(monster?.type,Boolean(monster?.grouped||monster?.groupId));
+    let bottom=this.wilk.y-26,wide=this.nazwaWilka.width;
+    for(let i=this.etykietyRangi.length-1;i>=0;i--){
+      const l=this.etykietyRangi[i],value=labels[i];
+      l.setText(value?.text??'').setVisible(Boolean(value)&&monster?.aktywny&&this.currentMapKey==='mapa001');
+      if(value){l.setColor(value.color).setPosition(this.wilk.x,bottom).setDepth(this.wilk.y+51);bottom-=l.height;wide=Math.max(wide,l.width);}
+    }
+    this.nazwaWilka.setPosition(this.wilk.x,bottom);
+    const x=this.wilk.x-wide/2-4,y=bottom-this.nazwaWilka.height-2;
+    const width=wide+8,height=this.wilk.y-26-y+2;
 
     this.ramkaWilka.fillRoundedRect(x, y, width, height, 3);
     this.ramkaWilka.strokeRoundedRect(x, y, width, height, 3);
@@ -888,14 +930,18 @@ class GameScene extends Phaser.Scene {
       this.mapPanel?.update(time);
       this.odswiezPozycjeNaPanelu();
       this.itemPanel?.update(time);
+      this.lootPanel?.update();
       return;
     }
     this.aktualizujRespawnPotworow();
     this.mapPanel?.update(time);
     this.odswiezPozycjeNaPanelu();
     this.itemPanel?.update(time);
+    this.lootPanel?.update();
+    this.localGroundDrops=this.localGroundDrops.filter(e=>e.expiresAt>Date.now());
+    this.groundDropView?.sync(this.localGroundDrops);
     if (this.aktualizujWalke()) return;
-    if (this.worldMapOpen || this.inventoryBusy || this.skillPanelOpen) {
+    if (this.lootPanel?.blocking || this.worldMapOpen || this.inventoryBusy || this.skillPanelOpen) {
       this.player.setVelocity(0,0);
       this.player.anims.stop();
       return;

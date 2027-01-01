@@ -1,7 +1,7 @@
 ﻿import {PROTOCOL_VERSION,SOCKET_PATH} from './Protocol.js';
 
 export default class MultiplayerClient {
-  constructor({onWelcome,onSnapshot,onChat,onChatHistory,onCombat,onAuthRequired,onAuthError,onLoggedOut,onStatus,url,WebSocketImpl=globalThis.WebSocket}) {
+  constructor({onWelcome,onSnapshot,onChat,onChatHistory,onCombat,onInventoryResult,onAuthRequired,onAuthError,onLoggedOut,onStatus,url,WebSocketImpl=globalThis.WebSocket}) {
     this.ready=false;
     this.authAvailable=false;
     this.closed=false;
@@ -40,6 +40,8 @@ export default class MultiplayerClient {
         onWelcome?.(m);
       }else if(this.ready&&m?.type==='snapshot'&&Number.isSafeInteger(m.seq)&&Array.isArray(m.players)){
         onSnapshot?.(m);
+      }else if(this.ready&&m?.type==='inventoryResult'&&Number.isSafeInteger(m.requestId)&&typeof m.ok==='boolean'){
+        onInventoryResult?.(m);
       }else if(this.ready&&m?.type==='combatState'&&Number.isSafeInteger(m.version)&&m.character){
         onCombat?.(m);
       }else if(this.ready&&m?.type==='chatHistory'&&Array.isArray(m.messages)){

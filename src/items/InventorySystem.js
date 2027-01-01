@@ -31,6 +31,11 @@ export default class InventorySystem {
     }
     return null;
   }
+  freeSlots(){return this.pages.reduce((n,page)=>n+page.filter(e=>!e).length,0);}
+  remove(page,index){
+    const e=this.at(page,index);if(!e||!itemDefinition(e))return fail('Brak przedmiotu.');
+    this.pages[page][index]=null;return ok('Usunięto: '+itemDefinition(e).name+'.',{entry:cloneEntry(e)});
+  }
   snapshot(){return this.pages.map(page=>page.map(cloneEntry));}
   commitPages(next){
     // Nie wymieniamy tablic, bo panel UI trzyma referencję do obu stron.

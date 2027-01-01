@@ -67,9 +67,9 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
       const p=world.join(result.record,performance.now());
       c.id=p.id;c.chatMap=p.mapKey;c.combatVersion=p.combatVersion;c.savedVersion=p.combatVersion;c.savedMap=p.mapKey;
       if(!persist(p,ws))return;
-      send(ws,{type:'welcome',version:PROTOCOL_VERSION,selfId:p.id,character:p.character});
+      send(ws,{type:'welcome',version:PROTOCOL_VERSION,selfId:p.id,character:p.character,characterVersion:p.combatVersion,hasCombat:Boolean(p.combat||p.lootDelivery)});
       send(ws,world.snapshot(p.id));
-      if(p.combat)send(ws,world.combat.packet(p,world.now));
+      if((p.combat||p.lootDelivery)&&!send(ws,world.combat.packet(p,world.now)))c.combatVersion=-1;
       send(ws,history.snapshot(p.mapKey));
     }catch(error){
       console.error('Błąd obsługi konta:',error.message);
@@ -102,6 +102,28 @@ export function startMultiplayer({map=null,maps=null,port=8081,chatClock=Date.no
         const saved=detach(c,ws);
         if(saved)send(ws,{type:'loggedOut'});
         ws.close(saved?1000:1011,saved?'Wylogowano':'Błąd zapisu');return;
+      }
+      if(cmd.type==='inventory'){
+        // Jeżeli trwały zapis się nie powiedzie, nie zostawiamy fantomowego
+        // przedmiotu na ziemi ani podniesionego przedmiotu w dwóch modelach.
+        const rollback=world.inventoryCheckpoint(p);
+        const result=world.inventoryAction(p.id,cmd,now);
+        if(result.ok){
+          // Najpierw trwały zapis, dopiero potem potwierdzenie i prywatny widok.
+          if(!persist(p,ws)){rollback();return;}
+          c.savedVersion=p.combatVersion;c.savedMap=p.mapKey;
+          const packet={type:'inventoryResult',requestId:cmd.requestId,ok:true,message:result.message||'Zapisano ekwipunek.',
+            version:p.combatVersion,character:p.character,
+            ...((p.combat||p.lootDelivery)?{combatState:world.combat.packet(p,world.now)}:{})};
+          if(send(ws,packet))c.combatVersion=p.combatVersion;
+          else ws.close(1013,'Ponów logowanie');
+        }else{
+          if(result.stale){
+            if(send(ws,world.combat.packet(p,world.now)))c.combatVersion=p.combatVersion;
+          }
+          send(ws,{type:'inventoryResult',requestId:cmd.requestId,ok:false,message:result.message});
+        }
+        return;
       }
       if(cmd.type==='go'||cmd.type==='engageMonster'){
         if(now-c.lastGo<200)return;c.lastGo=now;

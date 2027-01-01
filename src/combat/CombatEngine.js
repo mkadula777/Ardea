@@ -1,3 +1,4 @@
+import {publicHPPercent} from './CombatVisibility.js';
 import PlayerStats, { PROFESSIONS } from '../player/PlayerStats.js';
 import { activeRanks, skillInfo, SKILL_DEFS } from '../skills/SkillSystem.js';
 
@@ -15,7 +16,7 @@ function modeFor(actor,stats){
   return {range:actor.attackRange??p?.attackRange??(magic?'ranged':'melee'),
     type:actor.damageType??p?.damageType??(magic?'magic':'physical')};
 }
-const percent=hp=>Math.round(100*hp.current/Math.max(1,hp.max));
+const percent=publicHPPercent;
 const nameOf=actor=>actor.nickname??actor.name??'Przeciwnik';
 const chance=(value,max=100)=>Math.max(0,Math.min(max,value||0));
 const opponentTeam=team=>team==='player'?'monster':'player';

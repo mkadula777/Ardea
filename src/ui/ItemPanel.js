@@ -1,4 +1,5 @@
 import { Theme, LAYOUT } from './Theme.js';
+import { QuickUseClick, quickUsable } from './QuickUseClick.js';
 import { RARITIES, itemDefinition, STAT_LABELS, statValue, SLOT_NAMES, PROFESSION_NAMES, requirementError, WEAPON_CATEGORIES, MAIN_WEAPON_SLOT, SUPPORT_SLOT } from '../items/ItemCatalog.js';
 
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
@@ -40,6 +41,7 @@ export default class ItemPanel{
   constructor(scene,root){
     this.scene=scene;this.root=root;this.model=scene.inventorySystem;
     this.targets=[];this.drag=null;this.activeMenu=null;this.hover=null;this.statusUntil=0;this.blocked=false;this.signature='';
+    this.quickClick=new QuickUseClick();
     scene.inventoryBusy=false;
     this.layer=node('div',absolute+'inset:0;pointer-events:none;z-index:4;font:12px Arial,sans-serif;color:var(--ardea-text);');
     this.layer.setAttribute('aria-label','Obsługa przedmiotów');
@@ -64,11 +66,16 @@ export default class ItemPanel{
     this.toast.setAttribute('role','status');this.layer.append(this.toast);
 
     this.keyHandler=e=>{
-      if(e.key==='Escape'&&(this.drag||this.activeMenu)){
+      if(e.key==='Escape'&&(this.drag||this.activeMenu||this.quickClick.pending)){
         e.preventDefault();e.stopImmediatePropagation();this.cancelInteraction();this.focusGame();
       }
     };
     this.blurHandler=()=>this.cancelInteraction();
+    this.outsideHandler=e=>{
+      const p=this.quickClick.pending;
+      if(p&&e.target!==p.target.button)this.cancelQuickClick();
+    };
+    window.addEventListener('pointerdown',this.outsideHandler,true);
     window.addEventListener('keydown',this.keyHandler,true);
     window.addEventListener('blur',this.blurHandler);
     scene.events.once('shutdown',()=>this.destroy());
@@ -92,20 +99,53 @@ export default class ItemPanel{
     stop(b);t.button=b;this.targets.push(t);this.layer.append(b);
   }
   canShow(){const s=this.scene;return !s.skillPanelOpen&&!s.worldMapOpen&&!s.dialogOpen&&!s.ustawieniaOtwarte&&!s.journalOpen&&!s.menuNPC;}
-  canAct(){return !this.scene.multiplayerMode&&this.canShow()&&!this.scene.combatPanel&&!this.scene.chatTyping&&this.scene.postacGracza.resources.hp.current>0;}
+  freeingLoot(){return Boolean(this.scene.lootPanel?.data?.pending?.length);}
+  canAct(){
+    const s=this.scene;
+    return this.canShow()&&(!s.combatPanel||this.freeingLoot())&&!s.chatTyping&&(this.freeingLoot()||s.postacGracza.resources.hp.current>0)&&
+      (!s.multiplayerMode||s.onlineScene?.canInventoryAct());
+  }
+  denied(){
+    return this.scene.multiplayerMode&&this.scene.onlineScene?.inventoryPending?
+      'Poczekaj na potwierdzenie serwera.':'Przedmioty można zmieniać i używać poza walką.';
+  }
+  perform(action,fields){
+    if(this.freeingLoot()&&!['destroy','drop','move','moveToPage'].includes(action))return;
+    if(this.scene.multiplayerMode){
+      if(this.scene.onlineScene?.inventoryAction(action,fields))this.status({ok:true,message:'Zapisywanie…'});
+      else this.status({ok:false,message:'Operacja niedostępna. Poczekaj na serwer.'});
+      return;
+    }
+    let result;
+    switch(action){
+      case 'destroy':result=this.model.remove(fields.page,fields.index);break;
+      case 'drop':{
+        result=this.model.remove(fields.page,fields.index);
+        if(result.ok)this.scene.dropLocalItem?.(result.entry);
+        break;
+      }
+      case 'activate':result=this.model.activate(fields.page,fields.index);break;
+      case 'move':result=this.model.move(fields.page,fields.index,fields.toPage,fields.toIndex);break;
+      case 'moveToPage':result=this.model.moveToPage(fields.page,fields.index,fields.toPage);break;
+      case 'unequip':result=this.model.unequip(fields.key,fields.toPage===undefined?null:{page:fields.toPage,index:fields.toIndex});break;
+      default:return;
+    }
+    this.apply(result);
+  }
   focusGame(){const c=this.scene.game.canvas;c.tabIndex=-1;c.focus({preventScroll:true});}
   stopMovement(){
     const s=this.scene;
     s.zatrzymajRuch();s.celPotwora=null;s.oczekujeNaNPC=false;s.sterowanieReczne=false;
     s.player?.setVelocity(0,0);s.player?.anims.stop();s.input.keyboard?.resetKeys();
     s.inventoryBusy=true;
+    if(s.multiplayerMode)s.onlineScene?.stop(true);
   }
   sync(){
     const camera=this.scene.kameraPostaci;
     if(!camera)return;
     const show=this.canShow(),key=[camera.x,camera.y,camera.zoom,camera.width,camera.height,this.size.width,this.size.height,this.scene.aktywnaStronaEkwipunku,show].join(':');
     if(key===this.signature)return;
-    if(this.signature&&(this.drag||this.activeMenu))this.cancelInteraction();
+    if(this.signature&&(this.drag||this.activeMenu||this.quickClick.pending))this.cancelInteraction();
     this.signature=key;
     this.layer.style.display=show?'block':'none';
     this.hideTooltip();
@@ -137,7 +177,15 @@ export default class ItemPanel{
   }
   update(time){
     this.sync();
-    if(!this.canAct()&&(this.activeMenu||this.drag))this.cancelInteraction();
+    if(!this.canAct()&&(this.activeMenu||this.drag||this.quickClick.pending))this.cancelInteraction();
+    if(!this.drag&&this.quickClick.pending){
+      const pending=this.quickClick.pending;
+      if(!this.quickClick.matches(pending.target,this.entry(pending.target)))this.cancelQuickClick();
+      else{
+        const ready=this.quickClick.take(performance.now());
+        if(ready)this.openMenu(ready.target,ready.point);
+      }
+    }
     if(this.statusUntil&&time>=this.statusUntil){this.toast.style.display='none';this.statusUntil=0;}
   }
   status(result){
@@ -235,27 +283,44 @@ export default class ItemPanel{
     this.menu.append(node('div','font-weight:600;max-width:170px;padding:4px 5px;color:var(--ardea-text);',d.name));
     const action=t.kind==='equipment'?'Zdejmij':d.heal?'Użyj':'Załóż';
     const b=menuButton(action,()=>{
-      if(!this.canAct()){this.cancelInteraction();this.status({ok:false,message:this.scene.multiplayerMode?'W teście online ekwipunek jest tylko do podglądu.':'Przedmioty można zmieniać i używać poza walką.'});return;}
-      this.apply(t.kind==='equipment'?this.model.unequip(t.key):this.model.activate(t.page,t.index));
+      if(!this.canAct()){this.cancelInteraction();this.status({ok:false,message:this.denied()});return;}
+      if(t.kind==='equipment')this.perform('unequip',{key:t.key});
+      else this.perform('activate',{page:t.page,index:t.index});
       this.closeMenu();this.focusGame();
     });
-    this.menu.append(b);
+    if(!this.freeingLoot())this.menu.append(b);
     if(t.kind==='bag')this.menu.append(menuButton('Przenieś do torby '+(2-t.page),()=>{
-      if(this.canAct())this.apply(this.model.moveToPage(t.page,t.index,1-t.page));
+      if(this.canAct())this.perform('moveToPage',{page:t.page,index:t.index,toPage:1-t.page});
       this.closeMenu();this.focusGame();
     }));
+    if(t.kind==='bag'){
+      const remove=(action)=>()=>{
+        if(!this.canAct()||!this.entry(t)){this.closeMenu();return;}
+        // Zniszczenie wymaga drugiego świadomego kliknięcia; przy wyrzuceniu
+        // także informujemy, że cały stos trafi na mapę.
+        this.menu.replaceChildren(node('div','padding:5px;max-width:180px;',action==='destroy'?
+          'Zniszczyć cały stos bezpowrotnie?':'Wyrzucić cały stos na mapę?'));
+        this.menu.append(menuButton('Potwierdź',()=>{
+          if(this.canAct())this.perform(action,{page:t.page,index:t.index});
+          this.closeMenu();this.focusGame();
+        }),menuButton('Anuluj',()=>{this.closeMenu();this.focusGame();}));
+      };
+      this.menu.append(menuButton('Wyrzuć na mapę',remove('drop')),menuButton('Zniszcz',remove('destroy')));
+    }
     this.menu.append(menuButton('Anuluj',()=>{this.closeMenu();this.focusGame();}));
-    this.shield.style.display='block';this.menu.style.display='flex';
+    this.shield.style.display='block';this.menu.style.display='flex';this.layer.style.zIndex='11';
     this.position(this.menu,p,5);
   }
-  closeMenu(){this.activeMenu=null;this.menu.style.display='none';this.shield.style.display='none';if(!this.drag)this.scene.inventoryBusy=false;}
+  cancelQuickClick(){this.quickClick.clear();if(!this.drag&&!this.activeMenu)this.scene.inventoryBusy=false;}
+  closeMenu(){this.activeMenu=null;this.menu.style.display='none';this.shield.style.display='none';this.layer.style.zIndex='4';if(!this.drag)this.scene.inventoryBusy=false;}
   onDown(t,e){
     if(e.button!==0||this.drag||!this.canShow())return;
     e.preventDefault();
+    if(this.quickClick.pending&&!this.quickClick.matches(t,this.entry(t)))this.cancelQuickClick();
     if(this.scene.chatTyping)this.scene.chatPanel?.releaseTyping();
     if(!this.entry(t)){this.focusGame();return;}
     this.hideTooltip();
-    if(!this.canAct()){this.status({ok:false,message:this.scene.multiplayerMode?'W teście online ekwipunek jest tylko do podglądu.':'Przedmioty można zmieniać i używać poza walką.'});return;}
+    if(!this.canAct()){this.status({ok:false,message:this.denied()});return;}
     this.stopMovement();
     this.drag={target:t,id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
     t.button.setPointerCapture?.(e.pointerId);
@@ -266,6 +331,7 @@ export default class ItemPanel{
     if(!def){this.cancelInteraction();return;}
     if(!d.moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)>5){
       d.moved=true;
+      this.cancelQuickClick();
       this.ghostImage.src=def.asset;
       const z=this.scene.kameraPostaci.zoom||1,w=32*z;
       Object.assign(this.ghost.style,{width:w+'px',height:w+'px',background:RARITIES[def.rarity].bg,borderColor:RARITIES[def.rarity].border,display:'block'});
@@ -283,21 +349,34 @@ export default class ItemPanel{
     const p=this.point(e);this.drag=null;
     this.ghost.style.display='none';this.equipOutline.style.display='none';
     if(d.target.button.hasPointerCapture?.(d.id))d.target.button.releasePointerCapture(d.id);
-    if(!this.canAct()){this.scene.inventoryBusy=false;return;}
-    if(!d.moved){this.openMenu(d.target,p);return;}
+    if(!this.canAct()){this.cancelQuickClick();this.scene.inventoryBusy=false;return;}
+    if(!d.moved){
+      const entry=this.entry(d.target);
+      if(!this.freeingLoot()&&quickUsable(d.target,itemDefinition(entry))){
+        if(this.quickClick.click(d.target,entry,p,performance.now())==='use'){
+          this.scene.inventoryBusy=false;
+          this.perform('activate',{page:d.target.page,index:d.target.index});
+          this.focusGame();
+        }
+      }else{
+        this.cancelQuickClick();this.openMenu(d.target,p);
+        if(!this.activeMenu)this.scene.inventoryBusy=false;
+      }
+      return;
+    }
     this.scene.inventoryBusy=false;
     const dest=this.targets.find(t=>t.kind==='bag'&&t.page===this.scene.aktywnaStronaEkwipunku&&inRect(p,t.rect));
     const slot=d.target;
     if(slot.kind==='bag'){
       if(inRect(p,equipmentRect(this.scene.kameraPostaci))){
-        this.apply(this.model.activate(slot.page,slot.index));
+        this.perform('activate',{page:slot.page,index:slot.index});
       }else if(dest){
-        this.apply(this.model.move(slot.page,slot.index,dest.page,dest.index));
+        this.perform('move',{page:slot.page,index:slot.index,toPage:dest.page,toIndex:dest.index});
       }else{
         const tab=this.scene.przyciskiZakladekEkwipunku.findIndex(o=>inRect(p,slotRect(o.tlo,this.scene.kameraPostaci)));
-        if(tab>=0)this.apply(this.model.moveToPage(slot.page,slot.index,tab));
+        if(tab>=0)this.perform('moveToPage',{page:slot.page,index:slot.index,toPage:tab});
       }
-    }else if(dest)this.apply(this.model.unequip(slot.key,{page:dest.page,index:dest.index}));
+    }else if(dest)this.perform('unequip',{key:slot.key,toPage:dest.page,toIndex:dest.index});
     this.focusGame();
   }
   apply(result){
@@ -306,12 +385,13 @@ export default class ItemPanel{
   }
   cancelInteraction(){
     const d=this.drag;this.drag=null;
+    this.quickClick.clear();
     if(d&&d.target.button.hasPointerCapture?.(d.id))d.target.button.releasePointerCapture(d.id);
     this.ghost.style.display='none';this.equipOutline.style.display='none';this.closeMenu();this.hideTooltip();
     this.scene.inventoryBusy=false;
   }
   destroy(){
     this.cancelInteraction();window.removeEventListener('keydown',this.keyHandler,true);
-    window.removeEventListener('blur',this.blurHandler);this.layer.remove();
+    window.removeEventListener('blur',this.blurHandler);window.removeEventListener('pointerdown',this.outsideHandler,true);this.layer.remove();
   }
 }

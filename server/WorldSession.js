@@ -6,12 +6,14 @@ import {WorldMonsters} from './WorldMonsters.js';
 import {WorldCombat} from './WorldCombat.js';
 import PlayerStats from '../src/player/PlayerStats.js';
 import InventorySystem from '../src/items/InventorySystem.js';
+import {itemDefinition} from '../src/items/ItemCatalog.js';
+import {parseInventoryCommand} from '../src/multiplayer/InventoryProtocol.js';
 
 export class WorldSession{
   constructor(mapOrMaps,options={}){
     this.maps=mapOrMaps instanceof Map?mapOrMaps:new Map([[MAP_KEY,mapOrMaps]]);
     this.map=this.maps.get(MAP_KEY);if(!this.map)throw new Error('Brak mapy startowej.');
-    this.players=new Map();this.nextNumber=1;this.sequence=0;this.now=0;this.wallClock=options.wallClock??Date.now;
+    this.players=new Map();this.groundDrops=new Map();this.nextNumber=1;this.sequence=0;this.now=0;this.wallClock=options.wallClock??Date.now;
     this.monsters=new WorldMonsters(this.maps);
     this.combat=new WorldCombat(this,options);
   }
@@ -35,17 +37,18 @@ export class WorldSession{
       map.spawnPoint([...this.players.values()].filter(p=>p.mapKey===mapKey));
     if(!pos)throw new Error('Brak miejsca na postać.');
     const p={id,nickname,character,inventory,accountId:record?.accountId??null,
-      recoveryUntilEpoch:record?.recoveryUntilEpoch??null,combat:null,combatVersion:0,
+      recoveryUntilEpoch:record?.recoveryUntilEpoch??null,combat:null,combatVersion:0,lootDelivery:null,
       mapKey,...pos,direction:'down',moving:false,input:null,inputAt:0,
       route:[],targetMonster:null,positionVersion:0};
     this.players.set(id,p);
+    this.combat.resumeLoot(p,this.now);
     if(p.recoveryUntilEpoch!=null||!PlayerStats.isAlive(character))this.combat.resumeRecovery(p,this.now);
     return p;
   }
   leave(id){const p=this.players.get(id);if(p)this.combat.disconnect(p);this.players.delete(id);}
   stop(p){p.input=null;p.route=[];p.targetMonster=null;p.moving=false;}
   canStartMonster(p,m){
-    if(!m?.active||m.engagedBy||m.mapKey!==p.mapKey||p.combat||!PlayerStats.isAlive(p.character))return false;
+    if(!m?.active||m.engagedBy||m.mapKey!==p.mapKey||p.combat||p.lootDelivery?.pending.length||!PlayerStats.isAlive(p.character))return false;
     const map=this.maps.get(p.mapKey);
     return Math.hypot(p.x-m.x,p.y-m.y)<=76&&
       map.clearSight({x:p.x,y:p.y+16},{x:m.x,y:m.y+15});
@@ -58,7 +61,7 @@ export class WorldSession{
     this.now=Math.max(this.now,now);
     now=this.now;
     if(['combatAttack','combatAuto','combatFinish'].includes(cmd.type))return this.combat.command(p,cmd,now);
-    if(p.combat){if(cmd.type==='stop'){this.stop(p);return true;}return false;}
+    if(p.combat||p.lootDelivery?.pending.length){if(cmd.type==='stop'){this.stop(p);return true;}return false;}
     if(!PlayerStats.isAlive(p.character))return false;
     const map=this.maps.get(p.mapKey);
     switch(cmd.type){
@@ -83,7 +86,7 @@ export class WorldSession{
       case 'stop':this.stop(p);return true;
       case 'engageMonster':{
         const m=this.monsters.get(cmd.id);
-        if(!m?.active||m.engagedBy||m.mapKey!==p.mapKey||p.combat||!PlayerStats.isAlive(p.character))return false;
+        if(!m?.active||m.engagedBy||m.mapKey!==p.mapKey||p.combat||p.lootDelivery?.pending.length||!PlayerStats.isAlive(p.character))return false;
         if(this.tryStartCombat(p,m,now))return true;
         this.stop(p);p.route=map.route(p,m);
         if(!p.route.length)return false;
@@ -91,6 +94,65 @@ export class WorldSession{
       }
       default:return false;
     }
+  }
+  inventoryCheckpoint(p){
+    const character=structuredClone(p.character),version=p.combatVersion,delivery=p.lootDelivery;
+    const deliveryFields=delivery?structuredClone({pending:delivery.pending,awarded:delivery.awarded,lost:delivery.lost}):null;
+    const c=p.combat,logLength=c?.fight?.log.length,oldLoot=c?.loot?.map(e=>({...e}));
+    const ground=new Map(this.groundDrops);
+    return ()=>{
+      for(const key of Object.keys(p.character))if(!Object.hasOwn(character,key))delete p.character[key];
+      Object.assign(p.character,character);p.inventory=new InventorySystem(p.character);
+      p.combatVersion=version;p.lootDelivery=delivery;
+      if(delivery)Object.assign(delivery,deliveryFields);
+      if(c?.fight){c.fight.log.length=logLength;c.loot=oldLoot;}
+      this.groundDrops=ground;
+    };
+  }
+  inventoryAction(id,raw,now=this.now){
+    const p=this.players.get(id),cmd=parseInventoryCommand(raw);
+    const fail=(message,stale=false)=>({ok:false,message,stale});
+    if(!p||!cmd)return fail('Nieprawidłowa operacja ekwipunku.');
+    this.now=Math.max(this.now,now);
+    this.combat.processLoot(p,this.now);
+    if(cmd.version!==p.combatVersion)return fail('Ekwipunek się zmienił. Spróbuj ponownie.',true);
+    const resolving=Boolean(p.lootDelivery?.pending.length);
+    const freeing=['destroy','drop','move','moveToPage'].includes(cmd.action);
+    if((p.combat||resolving)&&!(resolving&&freeing)||(!PlayerStats.isAlive(p.character)&&!(resolving&&freeing)))
+      return fail('Przedmioty można zmieniać poza walką lub zwolnić miejsce na oczekujący łup.');
+    this.stop(p);
+    const inv=p.inventory;let result;
+    switch(cmd.action){
+      case 'destroy':result=inv.remove(cmd.page,cmd.index);break;
+      case 'drop':{
+        if([...this.groundDrops.values()].filter(e=>e.mapKey===p.mapKey).length>=128)
+          return fail('Za dużo przedmiotów na ziemi.');
+        result=inv.remove(cmd.page,cmd.index);
+        if(result.ok){
+          const id=randomUUID();
+          this.groundDrops.set(id,{id,mapKey:p.mapKey,x:p.x,y:p.y+12,itemId:result.entry.id,
+            quantity:result.entry.quantity,expiresAt:this.now+120000});
+          result.message='Wyrzucono: '+itemDefinition(result.entry).name+'.';
+        }
+        break;
+      }
+      case 'pickup':{
+        const entry=this.groundDrops.get(cmd.dropId);
+        if(!entry||entry.expiresAt<=this.now||entry.mapKey!==p.mapKey||
+          Math.hypot(entry.x-p.x,entry.y-p.y)>76||!this.maps.get(p.mapKey).clearSight({x:p.x,y:p.y+16},{x:entry.x,y:entry.y}))return fail('Podejdź do przedmiotu.');
+        result=inv.add(entry.itemId,entry.quantity);
+        if(result.ok){this.groundDrops.delete(entry.id);result.message='Podniesiono: '+itemDefinition(entry.itemId).name+'.';}
+        break;
+      }
+      case 'activate':result=inv.activate(cmd.page,cmd.index);break;
+      case 'move':result=inv.move(cmd.page,cmd.index,cmd.toPage,cmd.toIndex);break;
+      case 'moveToPage':result=inv.moveToPage(cmd.page,cmd.index,cmd.toPage);break;
+      case 'unequip':result=inv.unequip(cmd.key,cmd.toPage===undefined?null:{page:cmd.toPage,index:cmd.toIndex});break;
+    }
+    // Wspólny numer rewizji prywatnego stanu postaci obejmuje teraz również
+    // ekwipunek; każda zmiana walki/łupu także unieważnia stary widok torby.
+    if(result.ok){p.combatVersion++;this.combat.processLoot(p,this.now);}
+    return result;
   }
   transition(p,map){
     const key=connectedMap(p.mapKey),next=this.maps.get(key);
@@ -106,6 +168,7 @@ export class WorldSession{
     this.now=Math.max(this.now,now);now=this.now;
     // Respawn nie zależy od liczby graczy ani obecności na mapie.
     const changed=this.monsters.tick(now);
+    for(const [id,entry] of this.groundDrops)if(now>=entry.expiresAt)this.groundDrops.delete(id);
     for(const p of this.players.values()){
       const map=this.maps.get(p.mapKey);
       if(changed.has(p.mapKey)&&!map.clear(p.x,p.y)){
@@ -113,6 +176,8 @@ export class WorldSession{
         const dest=map.nearest(p,q=>!playerTouchesPortal(q,map.portal));
         if(dest){this.stop(p);Object.assign(p,dest);p.positionVersion++;}
       }
+      if(p.lootDelivery?.pending.length&&now>=p.lootDelivery.deadline)this.combat.processLoot(p,now);
+      if(p.lootDelivery?.pending.length){this.stop(p);continue;}
       if(p.combat){this.combat.tick(p,now);this.stop(p);continue;}
       let dx=0,dy=0,limit=PLAYER_SPEED*TICK_MS/1000;
       if(p.input&&now-p.inputAt>=INPUT_TIMEOUT_MS)p.input=null;
@@ -152,6 +217,7 @@ export class WorldSession{
     return {type:'snapshot',seq:this.sequence,onlineCount:this.players.size,
       players:[...this.players.values()].filter(p=>!mapKey||p.mapKey===mapKey)
         .map(({id,nickname,mapKey,x,y,direction,moving,positionVersion})=>({id,nickname,mapKey,x,y,direction,moving,positionVersion})),
-      monsters:this.monsters.snapshot(mapKey,this.now)};
+      monsters:this.monsters.snapshot(mapKey,this.now),
+      groundDrops:[...this.groundDrops.values()].filter(e=>!mapKey||e.mapKey===mapKey).map(({expiresAt,...e})=>e)};
   }
 }
