@@ -13,3 +13,6 @@ tilesets/
 *.tiled-session
 main - kopia dzialajaca 28.12.js
 /XP_tiles_PandaMaru_Tempel_B.png
+
+# Lokalna baza kont i postaci, nigdy nie wysyłać do repozytorium.
+/data/

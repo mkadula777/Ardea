@@ -4,6 +4,7 @@ import {isDirection} from './Protocol.js';
 import {MAP_ASSETS} from '../world/WorldEntities.js';
 import OnlineFightView from './OnlineFightView.js';
 import CombatPanel from '../ui/CombatPanel.js';
+import LoginPanel from '../ui/LoginPanel.js';
 
 // Adapter sceny. Dane z serwera są jedynym źródłem położenia online.
 export default class OnlineScene{
@@ -24,6 +25,8 @@ export default class OnlineScene{
     document.addEventListener('visibilitychange',this.visibility);
     scene.events.once('shutdown',()=>this.destroy());
     scene.events.once('destroy',()=>this.destroy());
+    this.loginPanel=new LoginPanel(scene,command=>this.net?.authenticate(command));
+    scene.authPanel=this.loginPanel;
     this.net=new MultiplayerClient({
       onWelcome:m=>this.welcome(m),onSnapshot:m=>this.snapshot(m),
       onChat:m=>{
@@ -32,6 +35,9 @@ export default class OnlineScene{
       },
       onChatHistory:m=>scene.chatPanel?.replaceServerHistory(m),
       onCombat:m=>this.applyCombat(m),
+      onAuthRequired:()=>this.loginPanel.authRequired(),
+      onAuthError:message=>this.loginPanel.error(message),
+      onLoggedOut:()=>window.location.reload(),
       onStatus:s=>this.status(s)
     });
   }
@@ -41,6 +47,8 @@ export default class OnlineScene{
     this.scene.chatPanel?.addMessage('System',text,'System');
     if(text.startsWith('Rozłączono')||text.startsWith('Brak połączenia')||text.startsWith('Niezgodna')){
       this.self=null;this.selfId=null;this.closeCombat();
+      this.loginPanel?.disconnected(text);
+      this.scene.chatPanel?.setLoggedIn(false);
       for(const id of this.remotes.keys())this.removeRemote(id);
       this.scene.player.anims.stop();
       for(const m of this.scene.potwory)m.aktywny=false;
@@ -53,6 +61,7 @@ export default class OnlineScene{
     this.combatVersion=0;
     this.applyCharacter(m.character);
     this.status('Online: '+m.character.nickname+' · wspólny świat');
+    this.scene.chatPanel?.setLoggedIn(true);
   }
   applyCharacter(character){
     const s=this.scene;
@@ -210,6 +219,7 @@ export default class OnlineScene{
     }
     for(const id of this.remotes.keys())if(!ids.has(id))this.removeRemote(id);
     this.scene.chatPanel?.setMultiplayerStatus('ONLINE · '+(m.onlineCount??ids.size+1)+' · Na mapie: '+(ids.size+1));
+    this.loginPanel?.hide();
   }
   removeRemote(id){
     const r=this.remotes.get(id);if(!r)return;
@@ -229,6 +239,7 @@ export default class OnlineScene{
     this.lastDirection=null;
     return this.net.send({type:'engageMonster',id});
   }
+  logout(){return this.net?.send({type:'logout'});}
   chat(body,channel){
     if(!['Ogólny','Lokalny'].includes(channel)){
       this.scene.chatPanel?.addMessage('System','W tym teście działa czat Ogólny i Lokalny.','System');return false;
@@ -271,6 +282,7 @@ export default class OnlineScene{
   update(time,delta){
     const s=this.scene,k=s.keys;
     this.render(delta);
+    if(this.loginPanel?.isOpen||!this.net.ready)return;
     if(this.updateCombat())return;
     const blocked=document.hidden||!document.hasFocus()||s.worldMapOpen||s.inventoryBusy||s.skillPanelOpen||s.chatTyping||
       s.ustawieniaOtwarte||s.journalOpen||s.dialogOpen||s.menuNPC;
@@ -296,6 +308,7 @@ export default class OnlineScene{
   destroy(){
     if(this.destroyed)return;this.destroyed=true;
     this.stop(true);this.net?.close();
+    this.loginPanel?.destroy();this.scene.authPanel=null;
     window.removeEventListener('blur',this.blur);document.removeEventListener('visibilitychange',this.visibility);
     for(const id of this.remotes.keys())this.removeRemote(id);
   }

@@ -7,6 +7,7 @@ import {itemDefinition} from '../src/items/ItemCatalog.js';
 import {portalArrival,playerTouchesPortal} from '../src/world/PortalGeometry.js';
 
 const STEP_MS=350;
+const recoveryDuration=p=>60000*(p.character.level<=10?1:p.character.level<=25?2:3);
 const actorView=a=>({nickname:a.nickname,name:a.name,profession:a.profession,level:a.level,
   texture:a.texture,frame:a.frame,tint:a.tint,facing:a.facing,resources:a.resources});
 
@@ -55,6 +56,8 @@ export class WorldCombat{
       this.loot(p,c);
     }else if(c.fight.result==='loss'){
       c.fight.system('Porażka — odrodzenie w bazie.');
+      c.recoveryUntil=now+recoveryDuration(p);
+      p.recoveryUntilEpoch=this.world.wallClock()+recoveryDuration(p);
     }
     this.release(p,c);
   }
@@ -84,22 +87,36 @@ export class WorldCombat{
         if(!f.result||!c.settled)return false;
         PlayerStats.restoreCombatResources(p.character);
         if(f.result==='loss'){
-          const key=this.world.maps.has('mapa002')?'mapa002':p.mapKey,map=this.world.maps.get(key);
-          const origin=key==='mapa002'?(portalArrival(map.portal,map.height,key)??map.spawn):map.spawn;
-          const dest=map.clear(origin.x,origin.y)&&!playerTouchesPortal(origin,map.portal)?origin:
-            map.nearest(origin,q=>!playerTouchesPortal(q,map.portal));
-          if(dest){this.world.stop(p);Object.assign(p,dest,{mapKey:key,direction:'down',positionVersion:p.positionVersion+1});}
+          this.placeRecovery(p);
           c.phase='recovery';
-          c.recoveryUntil=now+60000*(p.character.level<=10?1:p.character.level<=25?2:3);
+          if(now>=c.recoveryUntil)this.completeRecovery(p);
         }else p.combat=null;
         this.touch(p);return true;
       default:return false;
     }
   }
+  placeRecovery(p){
+    const key=this.world.maps.has('mapa002')?'mapa002':p.mapKey,map=this.world.maps.get(key);
+    const origin=key==='mapa002'?(portalArrival(map.portal,map.height,key)??map.spawn):map.spawn;
+    const dest=map.clear(origin.x,origin.y)&&!playerTouchesPortal(origin,map.portal)?origin:
+      map.nearest(origin,q=>!playerTouchesPortal(q,map.portal));
+    if(dest){this.world.stop(p);Object.assign(p,dest,{mapKey:key,direction:'down',positionVersion:p.positionVersion+1});}
+  }
+  completeRecovery(p){
+    PlayerStats.restoreResources(p.character);p.recoveryUntilEpoch=null;p.combat=null;
+  }
+  resumeRecovery(p,now){
+    const wallNow=this.world.wallClock();
+    const until=p.recoveryUntilEpoch??(wallNow+recoveryDuration(p));
+    p.recoveryUntilEpoch=until;this.placeRecovery(p);
+    if(until<=wallNow){this.completeRecovery(p);this.touch(p);return;}
+    p.combat={id:randomUUID(),phase:'recovery',recoveryUntil:now+(until-wallNow)};
+    this.touch(p);
+  }
   tick(p,now){
     const c=p.combat;if(!c)return;
     if(c.phase==='recovery'){
-      if(now>=c.recoveryUntil){PlayerStats.restoreResources(p.character);p.combat=null;this.touch(p);}
+      if(now>=c.recoveryUntil){this.completeRecovery(p);this.touch(p);}
       return;
     }
     const f=c.fight;

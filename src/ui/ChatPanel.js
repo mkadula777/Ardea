@@ -51,7 +51,14 @@ export default class ChatPanel {
     const send=node('button','','Wyślij');send.type='submit';
     send.style.cssText='padding:3px 5px;font:11px Arial,sans-serif;color:var(--ardea-text);background:var(--ardea-button);border:1px solid var(--ardea-border);cursor:pointer;';
     form.append(this.input,send);
-    this.chat.append(title,this.tabs,this.messages,form);
+    if(scene.multiplayerMode){
+      const header=node('div','');header.style.cssText='display:flex;align-items:center;gap:4px;';
+      title.style.flex='1';title.style.fontSize='12px';
+      this.logoutButton=node('button','','Wyloguj');
+      this.logoutButton.type='button';this.logoutButton.style.cssText='display:none;padding:3px 6px;font:11px Arial,sans-serif;cursor:pointer;background:var(--ardea-button);color:var(--ardea-text);border:1px solid var(--ardea-border);border-radius:2px;';
+      this.logoutButton.addEventListener('click',()=>scene.onlineScene?.logout());
+      header.append(title,this.logoutButton);this.chat.append(header,this.tabs,this.messages,form);
+    }else this.chat.append(title,this.tabs,this.messages,form);
     this.root.append(this.mapFrame,this.chat,this.frame);this.game.append(this.root);
     this.addMessage('System',scene.multiplayerMode?'Online: ruch, czat, przejścia i walki PvE. Kliknij wilka, by rozpocząć walkę. Zadania i zarządzanie ekwipunkiem jeszcze lokalnie.':'Czat testowy — bez połączenia z serwerem.','System');
     form.addEventListener('submit',e=>{e.preventDefault();this.send();});
@@ -60,7 +67,7 @@ export default class ChatPanel {
     ['pointerdown','pointerup','mousedown','mouseup','click','wheel'].forEach(name=>
       this.chat.addEventListener(name,e=>e.stopPropagation()));
     this.keyHandler=e=>{
-      if(e.isComposing||scene.skillPanelOpen)return;
+      if(e.isComposing||scene.skillPanelOpen||scene.authPanel?.isOpen)return;
       if(document.activeElement===this.input){
         if(e.type==='keydown' && e.key==='Escape'){e.preventDefault();this.releaseTyping();}
         if(e.type==='keydown' && e.key==='Enter'){e.preventDefault();if(!e.repeat)this.send();}
@@ -125,6 +132,7 @@ export default class ChatPanel {
     }
     this.releaseTyping();
   }
+  setLoggedIn(loggedIn){if(this.logoutButton)this.logoutButton.style.display=loggedIn?'block':'none';}
   setMultiplayerStatus(text){if(this.title&&this.title.textContent!==text)this.title.textContent=text;}
   // Punkt integracji z transportem multiplayer: addMessage(nick, text, channel).
   addMessage(nick,body,channel='Ogólny'){

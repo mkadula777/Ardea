@@ -86,9 +86,17 @@ test('Klik w ścianę albo odcięty obszar daje osiągalny cel, nie teleport',()
   assert.ok(p.x<430);assert.ok(map.clear(p.x,p.y));
 });
 
-function connect(url){
+let accountNumber=0;
+function registration(){
+  const n=++accountNumber;
+  return {type:'register',login:'tester_'+n,password:'TestPassword123',nickname:'Tester '+n,profession:'wojownik'};
+}
+function connect(url,auth=registration()){
   const ws=new WebSocket(url,{origin:'http://localhost:5173'}),messages=[];
-  ws.on('message',data=>messages.push(JSON.parse(data.toString('utf8'))));
+  ws.on('message',data=>{
+    const m=JSON.parse(data.toString('utf8'));messages.push(m);
+    if(m.type==='authRequired'&&auth)ws.send(JSON.stringify(auth));
+  });
   const take=async(pred,timeout=4000)=>{
     const start=Date.now();
     while(Date.now()-start<timeout){
@@ -100,7 +108,7 @@ function connect(url){
   return {ws,take,send:cmd=>ws.send(JSON.stringify(cmd))};
 }
 test('Prawdziwy WebSocket: dwóch klientów widzi tę samą mapę, ruch, czat i rozłączenie', {timeout:10000},async t=>{
-  const app=startMultiplayer({map:openMap(),port:0});t.after(()=>app.close());
+  const app=startMultiplayer({dbPath:':memory:',map:openMap(),port:0});t.after(()=>app.close());
   await once(app.server,'listening');
   const url='ws://127.0.0.1:'+app.server.address().port+SOCKET_PATH;
   const a=connect(url),b=connect(url);t.after(()=>{a.ws.terminate();b.ws.terminate();});
@@ -126,18 +134,18 @@ test('Prawdziwy WebSocket: dwóch klientów widzi tę samą mapę, ruch, czat i 
   assert.equal(left.players.length,1);
 });
 test('Obce źródło nie połączy się z testowym serwerem', {timeout:5000},async t=>{
-  const app=startMultiplayer({map:openMap(),port:0});t.after(()=>app.close());
+  const app=startMultiplayer({dbPath:':memory:',map:openMap(),port:0});t.after(()=>app.close());
   await once(app.server,'listening');
   const ws=new WebSocket('ws://127.0.0.1:'+app.server.address().port+SOCKET_PATH,{origin:'https://example.com'});
   const [error]=await once(ws,'error');assert.match(error.message,/403/);assert.equal(app.world.players.size,0);
 });
 test('Transport klienta odbiera welcome i snapshot; nie wysyła intencji przed welcome', {timeout:5000},async t=>{
-  const app=startMultiplayer({map:openMap(),port:0});t.after(()=>app.close());await once(app.server,'listening');
+  const app=startMultiplayer({dbPath:':memory:',map:openMap(),port:0});t.after(()=>app.close());await once(app.server,'listening');
   class LocalSocket extends WebSocket{constructor(url){super(url,{origin:'http://localhost:5173'});}}
   let resolveSnapshot;const got=new Promise(r=>resolveSnapshot=r);
   const client=new MultiplayerClient({
     url:'ws://127.0.0.1:'+app.server.address().port+SOCKET_PATH,
-    WebSocketImpl:LocalSocket,onSnapshot:resolveSnapshot
+    WebSocketImpl:LocalSocket,onAuthRequired:()=>client.authenticate(registration()),onSnapshot:resolveSnapshot
   });t.after(()=>client.close());
   assert.equal(client.send({type:'move',direction:'right'}),false);
   const snap=await got;assert.equal(snap.players.length,1);assert.equal(client.ready,true);
@@ -235,7 +243,7 @@ test('Potwór na innej mapie, nieznane ID i ściana między graczem a wilkiem bl
   assert.deepEqual(parseCommand('{"type":"engageMonster","id":"mapa001:wilk:1","hp":0,"xp":9000}'),{type:'engageMonster',id:wolfId});
 });
 test('Prawdziwy WebSocket: prywatny stan pojedynku, wspólne życie wilka, odrębne mapy i czat', {timeout:10000},async t=>{
-  const app=startMultiplayer({maps:twoMaps(),port:0,random:()=>.5});t.after(()=>app.close());
+  const app=startMultiplayer({dbPath:':memory:',maps:twoMaps(),port:0,random:()=>.5});t.after(()=>app.close());
   await once(app.server,'listening');
   const url='ws://127.0.0.1:'+app.server.address().port+SOCKET_PATH;
   const a=connect(url),b=connect(url);t.after(()=>{a.ws.terminate();b.ws.terminate();});
@@ -336,7 +344,7 @@ test('Model widoku czatu nie duplikuje wiadomości, usuwa poprzednią mapę i st
 });
 test('WebSocket: później dołączający gracz ma kontekst rozmowy, po przejściu dostaje tylko historię nowej mapy', {timeout:10000},async t=>{
   let now=1000000;
-  const app=startMultiplayer({maps:twoMaps(),port:0,chatClock:()=>now});t.after(()=>app.close());
+  const app=startMultiplayer({dbPath:':memory:',maps:twoMaps(),port:0,chatClock:()=>now});t.after(()=>app.close());
   await once(app.server,'listening');
   const url='ws://127.0.0.1:'+app.server.address().port+SOCKET_PATH;
   const a=connect(url);t.after(()=>a.ws.terminate());
@@ -374,12 +382,12 @@ test('WebSocket: później dołączający gracz ma kontekst rozmowy, po przejśc
   assert.deepEqual(expired.messages,[]);
 });
 test('Transport klienta przekazuje pakiet historii po welcome', {timeout:5000},async t=>{
-  const app=startMultiplayer({map:openMap(),port:0});t.after(()=>app.close());await once(app.server,'listening');
+  const app=startMultiplayer({dbPath:':memory:',map:openMap(),port:0});t.after(()=>app.close());await once(app.server,'listening');
   class LocalSocket extends WebSocket{constructor(url){super(url,{origin:'http://localhost:5173'});}}
   let resolveHistory;const got=new Promise(r=>resolveHistory=r);
   const client=new MultiplayerClient({
     url:'ws://127.0.0.1:'+app.server.address().port+SOCKET_PATH,
-    WebSocketImpl:LocalSocket,onChatHistory:resolveHistory
+    WebSocketImpl:LocalSocket,onAuthRequired:()=>client.authenticate(registration()),onChatHistory:resolveHistory
   });t.after(()=>client.close());
   const packet=await got;assert.equal(packet.mapKey,'mapa001');assert.equal(client.ready,true);assert.deepEqual(packet.messages,[]);
 });
@@ -497,4 +505,166 @@ test('Adapter klienta pokazuje walkę z decyzji serwera, wysyła intencje, zamyk
   assert.equal(adapter.finishCombat(),true);assert.notEqual(scene.combatPanel,null);
   world.command(a.id,sent.at(-1),won);adapter.applyCombat(packet());
   assert.equal(scene.combatPanel,null);assert.equal(scene.combat,null);assert.equal(events.at(-1),'close');
+});
+
+test('Walidacja rejestracji: jednoznaczne loginy, nicki i pięć profesji; hasło nie jest zmieniane',async()=>{
+  const {parseAuth}=await import('../src/multiplayer/AuthProtocol.js');
+  const raw={type:'register',login:' Test_01 ',password:' Haslo Test ',nickname:'  Łowca   Świata ',profession:'mag'};
+  const parsed=parseAuth(JSON.stringify(raw));
+  assert.deepEqual(parsed,{type:'register',login:'test_01',password:' Haslo Test ',nickname:'Łowca Świata',profession:'mag'});
+  for(const bad of [{login:'a'},{login:'a..bc'},{password:'123'},{nickname:'<script>'},{profession:'__proto__'}])
+    assert.equal(parseAuth(JSON.stringify({...raw,...bad})),null);
+  assert.deepEqual(parseAuth(JSON.stringify({type:'login',login:'TEST_01',password:' Haslo Test ',xp:1000})),
+    {type:'login',login:'test_01',password:' Haslo Test '});
+});
+test('SQLite przechowuje tylko losowo solone skróty haseł, sprawdza duplikaty loginu i nicku',async t=>{
+  const {AccountStore}=await import('../server/AccountStore.js');
+  const store=new AccountStore(':memory:');t.after(()=>store.close());
+  const first={login:'pierwszy',password:'ToJestTest123',nickname:'Evan Test',profession:'mag'};
+  const second={...first,login:'drugi',nickname:'Drugi Test'};
+  const a=await store.register(first),b=await store.register(second);
+  assert.equal(a.record.character.profession,'mag');assert.notEqual(a.record.character.id,b.record.character.id);
+  const rows=store.db.prepare('SELECT password_salt,password_hash FROM accounts ORDER BY login').all();
+  assert.equal(rows[0].password_salt.length,16);assert.equal(rows[0].password_hash.length,64);
+  assert.notDeepEqual(rows[0].password_salt,rows[1].password_salt);assert.notDeepEqual(rows[0].password_hash,rows[1].password_hash);
+  assert.equal((await store.register({...first,nickname:'Inny Nick'})).error,'Ten login jest już zajęty.');
+  assert.equal((await store.register({...first,login:'trzeci',nickname:'EVAN TEST'})).error,'Ten nick jest już zajęty.');
+  assert.ok((await store.login({login:'pierwszy',password:'ZleHaslo123'})).error);
+  assert.ok((await store.login({login:'nieistnieje',password:'ZleHaslo123'})).error);
+  assert.equal((await store.login(first)).record.character.id,a.record.character.id);
+});
+test('WebSocket bez konta nie widzi świata ani czatu; poprawne logowanie blokuje drugie okno tego samego konta', {timeout:10000},async t=>{
+  const app=startMultiplayer({dbPath:':memory:',maps:twoMaps(),port:0});t.after(()=>app.close());
+  await once(app.server,'listening');const url='ws://127.0.0.1:'+app.server.address().port+SOCKET_PATH;
+  const raw=connect(url,null);t.after(()=>raw.ws.terminate());
+  assert.equal((await raw.take(m=>m.type==='authRequired')).version,PROTOCOL_VERSION);
+  assert.equal(app.world.players.size,0);
+  raw.send({type:'move',direction:'right'});
+  await raw.take(m=>m.type==='authError');
+  await assert.rejects(raw.take(m=>m.type==='welcome'||m.type==='snapshot',200),/Nie otrzymano/);
+  const details=registration(),a=connect(url,details);t.after(()=>a.ws.terminate());
+  const wa=await a.take(m=>m.type==='welcome');
+  a.send({type:'chat',channel:'Ogólny',body:'Hello authenticated'});
+  await a.take(m=>m.type==='chat');
+  await assert.rejects(raw.take(m=>['welcome','snapshot','chat','chatHistory'].includes(m.type),200),/Nie otrzymano/);
+  const same=connect(url,{type:'login',login:details.login,password:details.password});
+  t.after(()=>same.ws.terminate());
+  assert.match((await same.take(m=>m.type==='authError')).message,/już zalogowane/);
+  assert.equal(app.world.players.size,1);
+  a.send({type:'logout'});
+  await a.take(m=>m.type==='loggedOut');
+  assert.equal(app.world.players.size,0);
+  same.send({type:'login',login:details.login,password:details.password});
+  assert.equal((await same.take(m=>m.type==='welcome')).selfId,wa.selfId);
+});
+test('Prawdziwa baza plikowa: EXP z walki, HP, torby, profesja i pozycja przetrwają restart serwera', {timeout:15000},async t=>{
+  const {mkdtempSync,rmSync}=await import('node:fs');
+  const {join}=await import('node:path');
+  const {tmpdir}=await import('node:os');
+  const dir=mkdtempSync(join(tmpdir(),'ardea-account-')),dbPath=join(dir,'test.sqlite');
+  let app;
+  t.after(async()=>{if(app)await app.close();rmSync(dir,{recursive:true,force:true});});
+  const start=async()=>{
+    app=startMultiplayer({dbPath,maps:twoMaps(),port:0,random:()=>.5});
+    await once(app.server,'listening');return 'ws://127.0.0.1:'+app.server.address().port+SOCKET_PATH;
+  };
+  let url=await start();
+  const details={...registration(),profession:'wojownik'};
+  const a=connect(url,details);const welcome=await a.take(m=>m.type==='welcome');
+  const p=app.world.players.get(welcome.selfId),wolf=app.world.monsters.get(wolfId);
+  Object.assign(p,{x:wolf.x-60,y:wolf.y});
+  a.send({type:'engageMonster',id:wolfId});
+  const initial=await a.take(m=>m.type==='combatState'&&m.state?.phase==='fight');
+  a.send({type:'combatAuto',fightId:initial.state.id,enabled:true});
+  const won=await a.take(m=>m.type==='combatState'&&m.state?.result==='win');
+  assert.equal(won.character.experience,15);
+  a.send({type:'combatFinish',fightId:initial.state.id});
+  const closed=await a.take(m=>m.type==='combatState'&&m.state===null);
+  assert.equal(closed.character.experience,15);
+  // Zmiana torby pochodzi z serwera (ekwipunek online nadal tylko podgląd).
+  p.inventory.add('health_small',2);
+  Object.assign(p,{x:720,y:1200});
+  await new Promise(r=>setTimeout(r,220));
+  a.send({type:'go',x:720,y:1256});
+  const otherMap=await a.take(m=>m.type==='snapshot'&&m.players[0]?.mapKey==='mapa002');
+  const destination=otherMap.players[0];
+  const finalCharacter=JSON.parse(JSON.stringify(p.character));
+  // Zatrzymanie procesu symuluje normalny restart; wszystkie dane są na dysku.
+  await app.close();a.ws.terminate();
+  url=await start();
+  const b=connect(url,{type:'login',login:details.login,password:details.password});
+  t.after(()=>b.ws.terminate());
+  const restored=await b.take(m=>m.type==='welcome');
+  assert.equal(restored.selfId,welcome.selfId);assert.deepEqual(restored.character,finalCharacter);
+  assert.equal(restored.character.experience,15);assert.equal(restored.character.profession,details.profession);
+  const snap=await b.take(m=>m.type==='snapshot');
+  assert.equal(snap.players[0].mapKey,'mapa002');assert.equal(snap.players[0].x,destination.x);assert.equal(snap.players[0].y,destination.y);
+});
+test('Porażki nie da się ominąć przez ponowne logowanie ani restart', {timeout:15000},async t=>{
+  const {mkdtempSync,rmSync}=await import('node:fs');
+  const {join}=await import('node:path');const {tmpdir}=await import('node:os');
+  const dir=mkdtempSync(join(tmpdir(),'ardea-recovery-')),dbPath=join(dir,'test.sqlite');
+  let epoch=1000000,app;
+  t.after(async()=>{if(app)await app.close();rmSync(dir,{recursive:true,force:true});});
+  const start=async()=>{
+    app=startMultiplayer({dbPath,maps:twoMaps(),port:0,random:()=>.5,wallClock:()=>epoch});
+    await once(app.server,'listening');return 'ws://127.0.0.1:'+app.server.address().port+SOCKET_PATH;
+  };
+  let url=await start();
+  const details=registration(),a=connect(url,details);
+  const welcome=await a.take(m=>m.type==='welcome');
+  const p=app.world.players.get(welcome.selfId),wolf=app.world.monsters.get(wolfId);
+  Object.assign(p,{x:wolf.x-60,y:wolf.y});p.character.resources.hp.current=1;
+  a.send({type:'engageMonster',id:wolfId});
+  const initial=await a.take(m=>m.type==='combatState'&&m.state?.phase==='fight');
+  a.send({type:'combatAuto',fightId:initial.state.id,enabled:true});
+  const lost=await a.take(m=>m.type==='combatState'&&m.state?.result==='loss');assert.equal(lost.character.resources.hp.current,0);
+  // Zamykamy serwer przed kliknięciem „Zakończ walkę”.
+  await app.close();a.ws.terminate();
+  epoch+=30000;url=await start();
+  const credentials={type:'login',login:details.login,password:details.password};
+  const b=connect(url,credentials);
+  const recovering=await b.take(m=>m.type==='combatState'&&m.state?.phase==='recovery');
+  assert.ok(recovering.state.remainingMs>29000&&recovering.state.remainingMs<=30000);
+  assert.equal(recovering.character.resources.hp.current,0);
+  const snap=await b.take(m=>m.type==='snapshot');assert.equal(snap.players[0].mapKey,'mapa002');
+  b.send({type:'logout'});await b.take(m=>m.type==='loggedOut');
+  epoch+=30001;await app.close();b.ws.terminate();
+  url=await start();const c=connect(url,credentials);t.after(()=>c.ws.terminate());
+  const restored=await c.take(m=>m.type==='welcome');
+  assert.equal(restored.character.resources.hp.current,restored.character.resources.hp.max);
+  assert.equal(restored.character.experience,0);
+  assert.equal(app.world.players.get(restored.selfId).combat,null);
+});
+
+test('Ekran logowania wysyła wyłącznie formularz konta, czyści hasło, blokuje klawiaturę gry i przywraca ją po wejściu',async()=>{
+  const {default:LoginPanel}=await import('../src/ui/LoginPanel.js');
+  const previous=globalThis.document,oldWindow=globalThis.window;
+  class FakeNode{
+    constructor(tag){this.tagName=tag;this.style={};this.children=[];this.value='';this.listeners={};}
+    append(...nodes){this.children.push(...nodes);}
+    setAttribute(k,v){this[k]=v;}
+    addEventListener(k,f){this.listeners[k]=f;}
+    remove(){this.removed=true;}
+    focus(){this.focused=true;}
+  }
+  globalThis.document={createElement:tag=>new FakeNode(tag)};
+  globalThis.window={location:{reload(){}}};
+  try{
+    const keyboard={enabled:true,resetKeys(){},disableGlobalCapture(){},enableGlobalCapture(){}};
+    const canvas=new FakeNode('canvas');canvas.parentElement=new FakeNode('div');
+    const sent=[],panel=new LoginPanel({game:{canvas},input:{keyboard}},cmd=>{sent.push(cmd);return true;});
+    assert.equal(keyboard.enabled,false);assert.equal(panel.submit.disabled,true);
+    panel.authRequired();assert.equal(panel.submit.disabled,false);
+    panel.setMode('register');panel.login.value='konto_test';panel.password.value='TajneHaslo123';panel.nickname.value='Evan Test';panel.profession.value='mag';
+    panel.send();
+    assert.deepEqual(sent,[{type:'register',login:'konto_test',password:'TajneHaslo123',nickname:'Evan Test',profession:'mag'}]);
+    assert.equal(panel.password.value,'');assert.equal(panel.submit.disabled,true);
+    panel.error('Nick zajęty');panel.setMode('login');panel.password.value='TajneHaslo123';panel.send();
+    assert.deepEqual(sent.at(-1),{type:'login',login:'konto_test',password:'TajneHaslo123'});
+    panel.hide();assert.equal(panel.root.style.display,'none');assert.equal(keyboard.enabled,true);
+    panel.disconnected('Rozłączono');assert.equal(keyboard.enabled,false);assert.equal(panel.retry.style.display,'block');
+    panel.destroy();assert.equal(panel.root.removed,true);
+  }finally{if(previous===undefined)delete globalThis.document;else globalThis.document=previous;
+    if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;}
 });

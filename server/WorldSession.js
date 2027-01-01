@@ -5,23 +5,42 @@ import {connectedMap,playerTouchesPortal,portalArrival} from '../src/world/Porta
 import {WorldMonsters} from './WorldMonsters.js';
 import {WorldCombat} from './WorldCombat.js';
 import PlayerStats from '../src/player/PlayerStats.js';
+import InventorySystem from '../src/items/InventorySystem.js';
 
 export class WorldSession{
   constructor(mapOrMaps,options={}){
     this.maps=mapOrMaps instanceof Map?mapOrMaps:new Map([[MAP_KEY,mapOrMaps]]);
     this.map=this.maps.get(MAP_KEY);if(!this.map)throw new Error('Brak mapy startowej.');
-    this.players=new Map();this.nextNumber=1;this.sequence=0;this.now=0;
+    this.players=new Map();this.nextNumber=1;this.sequence=0;this.now=0;this.wallClock=options.wallClock??Date.now;
     this.monsters=new WorldMonsters(this.maps);
     this.combat=new WorldCombat(this,options);
   }
-  join(){
-    const id=randomUUID(),nickname='Gracz '+this.nextNumber++;
-    const {character,inventory}=createCharacterState({id,nickname});
-    const pos=this.map.spawnPoint([...this.players.values()].filter(p=>p.mapKey===MAP_KEY));
+  join(record=null,now=this.now){
+    // Świat samodzielny w testach może utworzyć postać techniczną; serwer
+    // sieciowy dołącza gracza wyłącznie z uwierzytelnionym rekordem konta.
+    let id,nickname,character,inventory;
+    if(record){
+      character=record.character;id=character.id;nickname=character.nickname;
+      inventory=new InventorySystem(character);
+    }else{
+      id=randomUUID();nickname='Gracz '+this.nextNumber++;
+      ({character,inventory}=createCharacterState({id,nickname}));
+    }
+    if(this.players.has(id))throw new Error('Postać jest już online.');
+    this.now=Math.max(this.now,now);
+    const mapKey=record&&this.maps.has(record.mapKey)?record.mapKey:MAP_KEY,map=this.maps.get(mapKey);
+    const saved=record&&!record.isNew&&{x:record.x,y:record.y};
+    const pos=saved&&map.clear(saved.x,saved.y)&&!playerTouchesPortal(saved,map.portal)?saved:
+      saved&&Number.isFinite(saved.x)&&Number.isFinite(saved.y)?map.nearest(saved,q=>!playerTouchesPortal(q,map.portal)):
+      map.spawnPoint([...this.players.values()].filter(p=>p.mapKey===mapKey));
     if(!pos)throw new Error('Brak miejsca na postać.');
-    const p={id,nickname,character,inventory,combat:null,combatVersion:0,mapKey:MAP_KEY,...pos,direction:'down',moving:false,input:null,inputAt:0,
+    const p={id,nickname,character,inventory,accountId:record?.accountId??null,
+      recoveryUntilEpoch:record?.recoveryUntilEpoch??null,combat:null,combatVersion:0,
+      mapKey,...pos,direction:'down',moving:false,input:null,inputAt:0,
       route:[],targetMonster:null,positionVersion:0};
-    this.players.set(id,p);return p;
+    this.players.set(id,p);
+    if(p.recoveryUntilEpoch!=null||!PlayerStats.isAlive(character))this.combat.resumeRecovery(p,this.now);
+    return p;
   }
   leave(id){const p=this.players.get(id);if(p)this.combat.disconnect(p);this.players.delete(id);}
   stop(p){p.input=null;p.route=[];p.targetMonster=null;p.moving=false;}
